@@ -377,6 +377,7 @@
     let postPickAction = "cycleComplete", normalSubHoming = 0, normalSubBounce = 0;
     let moveMax = BASE_MOVE, moveLeft = BASE_MOVE, angleDeg = 45, power = 65;
     let lastPosSentAt = 0;
+    const seenShots = new Set();
     const keys = {};
 
     const players = {
@@ -552,6 +553,8 @@
     function addShots(shots, slot, isAuthor, aimDeg = 45) {
       spawnMuzzleMotion(slot, shots, aimDeg);
       for (const b of (shots || [])) {
+        if (b.shotId && seenShots.has(b.shotId) && !isAuthor) continue;
+        if (b.shotId) seenShots.add(b.shotId);
         projectiles.push({
           ...b,
           ownerSlot: slot,
@@ -564,6 +567,7 @@
     function startRound(isNewMatch = false, presetIdx = null) {
       clearPickTimer();
       clearSettleTimer();
+      seenShots.clear();
       if (isNewMatch) {
         round = 1; cycleSeq = 0; scores = { p1: 0, p2: 0 }; myStats = defaultStats(); pickedCounts = {}; renderSkills(); terrainIndex = 0;
       }
@@ -691,7 +695,7 @@
 
     function sendAction(data) {
       if (mode !== "pvp") return;
-      if (isHost) broadcastToAll(data);
+      if (isHost) broadcastToAll(data, null);
       else if (hostConn?.open) {
         try { hostConn.send({ ...data, peerId: myPeerId }); bumpNet("tx"); } catch (err) { console.error("[hostConn send err]", err); }
       }
@@ -734,7 +738,8 @@
         if (typeof msg.aimDeg === "number") players.p2.aimDeg = msg.aimDeg;
         const normalizedShots = (msg.shots || []).map((b) => ({ ...b, ownerSlot: "p2", age: 0 }));
         addShots(normalizedShots, "p2", false, players.p2.aimDeg);
-        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, senderConn);
+        // P2가 보낸 공격을 방장 화면에 띄우고, 다른 연결(관전자 등) 및 P2 에코 동기화
+        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, null);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
         explosions.push({ x: msg.x, y: msg.y, r: 8, maxR: msg.radius || 48, alpha: 1 });
@@ -760,7 +765,7 @@
       if (msg.type === "roster") {
         roster = msg.roster || []; activeOpponentPeerId = msg.activeOpponentPeerId || null; updateRoleUI(); updateNormalSubButtons();
       } else if (msg.type === "roundStart") {
-        clearPickTimer(); clearSettleTimer(); mode = "pvp"; round = msg.round;
+        clearPickTimer(); clearSettleTimer(); seenShots.clear(); mode = "pvp"; round = msg.round;
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; wind = msg.wind;
         applyTerrainPreset(msg.terrainIdx, false);
@@ -796,7 +801,7 @@
         phase = "flying";
         const slot = msg.slot || "p1";
         if (typeof msg.aimDeg === "number") players[slot].aimDeg = msg.aimDeg;
-        addShots(msg.shots, slot, false, players[slot].aimDeg);
+        addShots(msg.shots, slot, slot === mySlot(), players[slot].aimDeg);
       } else if (msg.type === "roundEndPick") {
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot);
@@ -879,6 +884,7 @@
       for (let i = 0; i < count; i++) {
         const a = rad + (i - (count - 1) / 2) * 0.08;
         const shotId = `${slot}-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
+        seenShots.add(shotId);
         const b = {
           shotId,
           x: shooter.x + Math.cos(a) * 20, y: shooter.y - Math.sin(a) * 20, vx: Math.cos(a) * speed, vy: -Math.sin(a) * speed,
@@ -889,7 +895,11 @@
       }
       addShots(shots, slot, true, angleDeg);
       phase = "flying";
-      sendAction({ type: "fire", shots, aimDeg: angleDeg, isSubBatch: false });
+      if (isHost) {
+        broadcastToAll({ type: "worldFire", slot, shots, aimDeg: angleDeg, isSubBatch: false }, null);
+      } else if (hostConn?.open) {
+        try { hostConn.send({ type: "fire", peerId: myPeerId, shots, aimDeg: angleDeg, isSubBatch: false }); bumpNet("tx"); } catch (err) { console.error("[hostConn fire err]", err); }
+      }
     }
 
     window.addEventListener("keydown", (e) => {
@@ -912,6 +922,7 @@
       for (let k = 0; k < count; k++) {
         const a = -Math.PI * (0.2 + (0.6 * k) / Math.max(1, count - 1)), spd = 4.4 + Math.random() * 2.9;
         const shotId = `${b.ownerSlot}-sub-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
+        seenShots.add(shotId);
         const sub = {
           shotId,
           x: b.x, y: b.y - 6, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 4.2,
@@ -924,7 +935,8 @@
       }
       if (subShots.length) {
         addShots(subShots, b.ownerSlot, true, players[b.ownerSlot]?.aimDeg ?? angleDeg);
-        sendAction({ type: "fire", shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true });
+        if (isHost) broadcastToAll({ type: "worldFire", slot: b.ownerSlot, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }, null);
+        else if (hostConn?.open) { try { hostConn.send({ type: "fire", peerId: myPeerId, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }); bumpNet("tx"); } catch (_) {} }
       }
     }
 
