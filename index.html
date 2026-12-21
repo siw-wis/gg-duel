@@ -436,7 +436,7 @@
     function mySlot() {
       if (mode === "practice") return "p1";
       if (isHost) return "p1";
-      if (myRole() === "player" && myPeerId === activeOpponentPeerId) return "p2";
+      if (myRole() === "player") return "p2";
       return null;
     }
 
@@ -806,7 +806,8 @@
       }
 
       const sender = roster.find((r) => r.peerId === senderPid);
-      if (!sender || sender.role !== "player" || senderPid !== activeOpponentPeerId) return;
+      if (!sender || sender.role !== "player") return;
+      if (!activeOpponentPeerId) activeOpponentPeerId = senderPid;
 
       if (msg.type === "pos") {
         players.p2.x = msg.x;
@@ -890,6 +891,7 @@
         if (players[msg.slot]) {
           players[msg.slot].x = msg.x;
           players[msg.slot].y = msg.y;
+          players[msg.slot].vy = 0;
         }
       } else if (msg.type === "worldHp") {
         if (players[msg.slot]) {
@@ -944,6 +946,7 @@
         hostConn = peer.connect(code);
         hostConn.on("open", () => {
           hostConn.send({ type: "hello", peerId: myPeerId });
+          hostConn.send({ type: "pos", peerId: myPeerId, x: players.p2.x, y: players.p2.y });
           statusEl.textContent = "방 연결됨! 방장이 라운드를 시작합니다.";
         });
         hostConn.on("data", handleClientMessage);
@@ -1118,14 +1121,16 @@
       if (isMyTurn()) {
         const slot = mySlot() || "p1";
         const p = players[slot];
+        const minX = slot === "p1" ? 24 : W * 0.55;
+        const maxX = slot === "p1" ? W * 0.45 : W - 24;
         if (keys["KeyA"] && moveLeft > 0) {
-          const nextX = Math.max(24, p.x - 3.4);
+          const nextX = Math.max(minX, p.x - 3.4);
           moveLeft = Math.max(0, moveLeft - Math.abs(nextX - p.x));
           p.x = nextX;
           sendAction({ type: "pos", x: p.x, y: p.y });
         }
         if (keys["KeyD"] && moveLeft > 0) {
-          const nextX = Math.min(W - 24, p.x + 3.4);
+          const nextX = Math.min(maxX, p.x + 3.4);
           moveLeft = Math.max(0, moveLeft - Math.abs(nextX - p.x));
           p.x = nextX;
           sendAction({ type: "pos", x: p.x, y: p.y });
