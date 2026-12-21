@@ -368,6 +368,7 @@
     let pickInterval = null, pickedRetryTimer = null, hostPickFallbackTimer = null, p2FallbackTimer = null, settleTimer = null;
     let postPickAction = "cycleComplete", normalSubHoming = 0, normalSubBounce = 0;
     let moveMax = BASE_MOVE, moveLeft = BASE_MOVE, angleDeg = 45, power = 65;
+    let lastPosSentAt = 0;
     const keys = {};
 
     const players = {
@@ -564,11 +565,12 @@
       }, 100);
     }
 
+    // 턴 전환 시에는 위치와 맵을 초기화하지 않고 현재 상태(좌표/크레이터)를 유지합니다.
     function applyCycleAdvance(nextWind) {
       clearPickTimer();
       clearSettleTimer();
       overlay.classList.remove("show");
-      placePlayersOnTerrain(); projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
+      projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
       myPicked = false; oppPickedReady = false;
       wind = nextWind; resetTurnMove(); phase = "play";
       statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴 시작!`;
@@ -647,6 +649,15 @@
       else if (hostConn?.open) hostConn.send({ ...data, peerId: myPeerId });
     }
 
+    function applyRemotePos(slot, x, y) {
+      const p = players[slot];
+      if (!p) return;
+      p.x = x;
+      const floorY = findSurfaceY(x, y - p.r);
+      p.y = Math.min(y, floorY - p.r);
+      p.vy = 0;
+    }
+
     function handleHostMessage(senderPid, msg) {
       if (msg.type === "hello") {
         if (!roster.find((r) => r.peerId === senderPid)) {
@@ -660,8 +671,8 @@
       if (!activeOpponentPeerId) activeOpponentPeerId = senderPid;
 
       if (msg.type === "pos") {
-        players.p2.x = msg.x; players.p2.y = msg.y; players.p2.vy = 0;
-        broadcastToAll({ type: "worldPos", slot: "p2", x: msg.x, y: msg.y }, senderPid);
+        applyRemotePos("p2", msg.x, msg.y);
+        broadcastToAll({ type: "worldPos", slot: "p2", x: players.p2.x, y: players.p2.y }, senderPid);
       } else if (msg.type === "hp") {
         players.p2.hp = msg.hp; players.p2.maxHp = msg.maxHp;
         broadcastToAll({ type: "worldHp", slot: "p2", hp: msg.hp, maxHp: msg.maxHp }, senderPid);
@@ -671,7 +682,7 @@
         for (const b of msg.shots) projectiles.push({ ...b, ownerSlot: "p2", age: 0 });
         broadcastToAll({ type: "worldFire", slot: "p2", shots: msg.shots }, senderPid);
       } else if (msg.type === "carve") {
-        carveTerrain(msg.x, msg.y, msg.radius, true);
+        carveTerrain(msg.x, msg.y, msg.radius, false);
         broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, senderPid);
       } else if (msg.type === "hit") {
         if (phase === "pick") return;
@@ -713,11 +724,15 @@
         clearP2Fallback();
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         applyCycleAdvance(msg.wind);
-      } else if (msg.type === "worldPos") { if (players[msg.slot]) { players[msg.slot].x = msg.x; players[msg.slot].y = msg.y; players[msg.slot].vy = 0; } }
-      else if (msg.type === "worldHp") { if (players[msg.slot]) { players[msg.slot].hp = msg.hp; players[msg.slot].maxHp = msg.maxHp; } }
-      else if (msg.type === "worldCarve") carveTerrain(msg.x, msg.y, msg.radius, true);
-      else if (msg.type === "worldFire") { clearSettleTimer(); phase = "flying"; for (const b of msg.shots) projectiles.push({ ...b, ownerSlot: msg.slot, age: 0 }); }
-      else if (msg.type === "roundEndPick") {
+      } else if (msg.type === "worldPos") {
+        applyRemotePos(msg.slot, msg.x, msg.y);
+      } else if (msg.type === "worldHp") {
+        if (players[msg.slot]) { players[msg.slot].hp = msg.hp; players[msg.slot].maxHp = msg.maxHp; }
+      } else if (msg.type === "worldCarve") {
+        carveTerrain(msg.x, msg.y, msg.radius, false);
+      } else if (msg.type === "worldFire") {
+        clearSettleTimer(); phase = "flying"; for (const b of msg.shots) projectiles.push({ ...b, ownerSlot: msg.slot, age: 0 });
+      } else if (msg.type === "roundEndPick") {
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot);
       }
@@ -843,7 +858,7 @@
     }
 
     function explode(b) {
-      carveTerrain(b.x, b.y, b.blast, true); explosions.push({ x: b.x, y: b.y, r: 8, maxR: b.blast, alpha: 1 }); spawnCluster(b);
+      carveTerrain(b.x, b.y, b.blast, false); explosions.push({ x: b.x, y: b.y, r: 8, maxR: b.blast, alpha: 1 }); spawnCluster(b);
       const author = mySlot() || "p1";
       if (b.ownerSlot === author && (myRole() === "player" || mode === "practice")) {
         sendAction({ type: "carve", x: b.x, y: b.y, radius: b.blast });
@@ -862,12 +877,25 @@
       }
     }
 
+    function maybeSendPos(slot, p) {
+      const now = performance.now();
+      if (now - lastPosSentAt < 35) return;
+      lastPosSentAt = now;
+      if (isHost) {
+        broadcastToAll({ type: "worldPos", slot, x: p.x, y: p.y });
+      } else if (hostConn?.open) {
+        hostConn.send({ type: "pos", peerId: myPeerId, slot, x: p.x, y: p.y });
+      }
+    }
+
     function update() {
       if (isMyTurn()) {
         const slot = mySlot() || "p1", p = players[slot];
         const minX = slot === "p1" ? 24 : W * 0.55, maxX = slot === "p1" ? W * 0.45 : W - 24;
-        if (keys["KeyA"] && moveLeft > 0) { const nx = Math.max(minX, p.x - 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; sendAction({ type: "pos", x: p.x, y: p.y }); }
-        if (keys["KeyD"] && moveLeft > 0) { const nx = Math.min(maxX, p.x + 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; sendAction({ type: "pos", x: p.x, y: p.y }); }
+        let moved = false;
+        if (keys["KeyA"] && moveLeft > 0) { const nx = Math.max(minX, p.x - 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; moved = true; }
+        if (keys["KeyD"] && moveLeft > 0) { const nx = Math.min(maxX, p.x + 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; moved = true; }
+        if (moved) maybeSendPos(slot, p);
         if (keys["ArrowUp"]) angleDeg = normalizeAngle(angleDeg + 1.4);
         if (keys["ArrowDown"]) angleDeg = normalizeAngle(angleDeg - 1.4);
         if (keys["ArrowLeft"]) angleDeg = normalizeAngle(angleDeg + 1.8);
@@ -904,8 +932,8 @@
           const hitP2 = Math.hypot(b.x - players.p2.x, b.y - players.p2.y) < players.p2.r + b.r;
           if (hitP1 || hitP2) { explode(b); projectiles.splice(i, 1); }
           else if (hitGround) {
-            if (b.bounce > 0) { b.bounce--; carveTerrain(b.x, b.y, Math.max(8, b.blast * 0.25), true); escapeTerrainUp(b, 12); b.vy = -Math.max(3.5, Math.abs(b.vy) * (b.isSub ? 0.62 : 0.72)); b.vx *= b.isSub ? 0.72 : 0.85; explosions.push({ x: b.x, y: b.y, r: 5, maxR: Math.max(14, b.blast * 0.35), alpha: 0.7 }); }
-            else if (b.pierce > 0) { b.pierce--; carveTerrain(b.x, b.y, Math.max(12, b.blast * 0.42), true); b.y += Math.max(6, b.r + 2); b.vy = Math.max(3.5, b.vy * 0.9); explosions.push({ x: b.x, y: b.y, r: 6, maxR: Math.max(18, b.blast * 0.4), alpha: 0.55 }); }
+            if (b.bounce > 0) { b.bounce--; carveTerrain(b.x, b.y, Math.max(8, b.blast * 0.25), false); escapeTerrainUp(b, 12); b.vy = -Math.max(3.5, Math.abs(b.vy) * (b.isSub ? 0.62 : 0.72)); b.vx *= b.isSub ? 0.72 : 0.85; explosions.push({ x: b.x, y: b.y, r: 5, maxR: Math.max(14, b.blast * 0.35), alpha: 0.7 }); }
+            else if (b.pierce > 0) { b.pierce--; carveTerrain(b.x, b.y, Math.max(12, b.blast * 0.42), false); b.y += Math.max(6, b.r + 2); b.vy = Math.max(3.5, b.vy * 0.9); explosions.push({ x: b.x, y: b.y, r: 6, maxR: Math.max(18, b.blast * 0.4), alpha: 0.55 }); }
             else { explode(b); projectiles.splice(i, 1); }
           } else if (out) projectiles.splice(i, 1);
         }
