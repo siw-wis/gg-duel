@@ -380,10 +380,10 @@
     const keys = {};
 
     const players = {
-      p1: { x: 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#4ea8de" },
-      p2: { x: W - 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#f28482" },
+      p1: { x: 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#4ea8de", aimDeg: 45 },
+      p2: { x: W - 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#f28482", aimDeg: 135 },
     };
-    const projectiles = [], explosions = [];
+    const projectiles = [], explosions = [], muzzleFlashes = [], shotTrails = [];
 
     function attachPeerEvents(p, label) {
       p.on("error", (err) => {
@@ -522,11 +522,35 @@
     function placePlayersOnTerrain() {
       players.p1.x = 200; players.p2.x = W - 200;
       players.p1.vy = 0; players.p2.vy = 0;
+      players.p1.aimDeg = 45; players.p2.aimDeg = 135;
       players.p1.y = findSurfaceY(players.p1.x, 0) - players.p1.r;
       players.p2.y = findSurfaceY(players.p2.x, 0) - players.p2.r;
     }
 
-    function addRemoteShots(shots, slot, isAuthor) {
+    function spawnMuzzleMotion(slot, shots, aimDeg) {
+      const shooter = players[slot];
+      if (!shooter) return;
+      const rad = (aimDeg * Math.PI) / 180;
+      muzzleFlashes.push({
+        x: shooter.x + Math.cos(rad) * 22,
+        y: shooter.y - Math.sin(rad) * 22,
+        angle: rad,
+        r: 26,
+        alpha: 1,
+        color: slot === "p1" ? "#7cc4fa" : "#ff9b9b",
+      });
+      for (const b of (shots || [])) {
+        shotTrails.push({
+          points: [{ x: b.x, y: b.y }],
+          color: slot === "p1" ? "#7cc4fa" : "#ffd166",
+          alpha: 0.9,
+          id: b.shotId,
+        });
+      }
+    }
+
+    function addShots(shots, slot, isAuthor, aimDeg = 45) {
+      spawnMuzzleMotion(slot, shots, aimDeg);
       for (const b of (shots || [])) {
         projectiles.push({
           ...b,
@@ -547,7 +571,8 @@
       applyTerrainPreset(nextPreset, false);
       if (isHost || mode === "practice") { players.p1.maxHp = myStats.maxHp; players.p1.hp = myStats.maxHp; players.p2.maxHp = 100; players.p2.hp = 100; }
       placePlayersOnTerrain();
-      angleDeg = 45; projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
+      angleDeg = 45; projectiles.length = 0; explosions.length = 0; muzzleFlashes.length = 0; shotTrails.length = 0;
+      shotsInCycle = 0; activeSlot = "p1";
       resetTurnMove(); myPicked = false; oppPickedReady = false; overlay.classList.remove("show"); phase = "play";
 
       if (mode === "practice") {
@@ -672,13 +697,14 @@
       }
     }
 
-    function applyRemotePos(slot, x, y) {
+    function applyRemotePos(slot, x, y, aimDeg = null) {
       const p = players[slot];
       if (!p) return;
       p.x = x;
       const floorY = findSurfaceY(x, y - p.r);
       p.y = Math.min(y, floorY - p.r);
       p.vy = 0;
+      if (typeof aimDeg === "number") p.aimDeg = aimDeg;
     }
 
     function handleHostMessage(senderConn, senderPid, msg) {
@@ -695,8 +721,8 @@
       if (!activeOpponentPeerId) activeOpponentPeerId = senderPid;
 
       if (msg.type === "pos") {
-        applyRemotePos("p2", msg.x, msg.y);
-        broadcastToAll({ type: "worldPos", slot: "p2", x: players.p2.x, y: players.p2.y }, senderConn);
+        applyRemotePos("p2", msg.x, msg.y, msg.aimDeg);
+        broadcastToAll({ type: "worldPos", slot: "p2", x: players.p2.x, y: players.p2.y, aimDeg: players.p2.aimDeg }, senderConn);
       } else if (msg.type === "hp") {
         players.p2.hp = msg.hp; players.p2.maxHp = msg.maxHp;
         broadcastToAll({ type: "worldHp", slot: "p2", hp: msg.hp, maxHp: msg.maxHp }, senderConn);
@@ -705,11 +731,13 @@
         clearPickTimer();
         overlay.classList.remove("show");
         phase = "flying";
+        if (typeof msg.aimDeg === "number") players.p2.aimDeg = msg.aimDeg;
         const normalizedShots = (msg.shots || []).map((b) => ({ ...b, ownerSlot: "p2", age: 0 }));
-        addRemoteShots(normalizedShots, "p2", false);
-        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, isSubBatch: Boolean(msg.isSubBatch) }, senderConn);
+        addShots(normalizedShots, "p2", false, players.p2.aimDeg);
+        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, senderConn);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
+        explosions.push({ x: msg.x, y: msg.y, r: 8, maxR: msg.radius || 48, alpha: 1 });
         broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, senderConn);
       } else if (msg.type === "hit") {
         if (phase === "pick") return;
@@ -737,7 +765,8 @@
         scores = msg.scores; wind = msg.wind;
         applyTerrainPreset(msg.terrainIdx, false);
         players.p1.maxHp = msg.p1MaxHp; players.p1.hp = msg.p1MaxHp; players.p2.maxHp = myStats.maxHp; players.p2.hp = myStats.maxHp;
-        placePlayersOnTerrain(); projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
+        placePlayersOnTerrain(); projectiles.length = 0; explosions.length = 0; muzzleFlashes.length = 0; shotTrails.length = 0;
+        shotsInCycle = 0; activeSlot = "p1";
         resetTurnMove(); myPicked = false; oppPickedReady = false; overlay.classList.remove("show"); phase = "play";
         if (mySlot() === "p2" && hostConn?.open) { hostConn.send({ type: "hp", peerId: myPeerId, hp: players.p2.hp, maxHp: players.p2.maxHp }); bumpNet("tx"); }
         statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴`;
@@ -754,7 +783,7 @@
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         applyCycleAdvance(msg.wind);
       } else if (msg.type === "worldPos") {
-        applyRemotePos(msg.slot, msg.x, msg.y);
+        applyRemotePos(msg.slot, msg.x, msg.y, msg.aimDeg);
       } else if (msg.type === "worldHp") {
         if (players[msg.slot]) { players[msg.slot].hp = msg.hp; players[msg.slot].maxHp = msg.maxHp; }
       } else if (msg.type === "worldCarve") {
@@ -766,7 +795,8 @@
         overlay.classList.remove("show");
         phase = "flying";
         const slot = msg.slot || "p1";
-        addRemoteShots(msg.shots, slot, false);
+        if (typeof msg.aimDeg === "number") players[slot].aimDeg = msg.aimDeg;
+        addShots(msg.shots, slot, false, players[slot].aimDeg);
       } else if (msg.type === "roundEndPick") {
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot);
@@ -809,7 +839,7 @@
         hostConn.on("open", () => {
           clearTimeout(connectTimeout);
           hostConn.send({ type: "hello", peerId: myPeerId }); bumpNet("tx");
-          hostConn.send({ type: "pos", peerId: myPeerId, x: players.p2.x, y: players.p2.y }); bumpNet("tx");
+          hostConn.send({ type: "pos", peerId: myPeerId, x: players.p2.x, y: players.p2.y, aimDeg: players.p2.aimDeg }); bumpNet("tx");
           statusEl.textContent = "방 연결됨! 방장이 라운드를 시작합니다.";
         });
         hostConn.on("data", handleClientMessage);
@@ -844,6 +874,7 @@
       if (!isMyTurn() && !(phase === "flying" && projectiles.length === 0 && mySlot() !== null)) return;
       clearSettleTimer();
       const slot = mySlot() || "p1", shooter = players[slot], rad = (angleDeg * Math.PI) / 180, speed = (power / 100) * 22;
+      shooter.aimDeg = angleDeg;
       const count = 1 + myStats.extraShots, dmg = 24 + myStats.dmgBonus, blast = 48 + myStats.blastBonus, shots = [];
       for (let i = 0; i < count; i++) {
         const a = rad + (i - (count - 1) / 2) * 0.08;
@@ -851,14 +882,14 @@
         const b = {
           shotId,
           x: shooter.x + Math.cos(a) * 20, y: shooter.y - Math.sin(a) * 20, vx: Math.cos(a) * speed, vy: -Math.sin(a) * speed,
-          r: 6, dmg, blast, windFactor: myStats.windResist, homingStacks: myStats.homingStacks, subHomingBonus: normalSubHoming,
+          r: 7, dmg, blast, windFactor: myStats.windResist, homingStacks: myStats.homingStacks, subHomingBonus: normalSubHoming,
           pierce: myStats.pierce, bounce: myStats.bounce, subBounceBonus: normalSubBounce, cluster: myStats.cluster, isSub: false, ownerSlot: slot, age: 0,
         };
         shots.push(b);
       }
-      addRemoteShots(shots, slot, true);
+      addShots(shots, slot, true, angleDeg);
       phase = "flying";
-      sendAction({ type: "fire", shots, isSubBatch: false });
+      sendAction({ type: "fire", shots, aimDeg: angleDeg, isSubBatch: false });
     }
 
     window.addEventListener("keydown", (e) => {
@@ -883,7 +914,7 @@
         const shotId = `${b.ownerSlot}-sub-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
         const sub = {
           shotId,
-          x: b.x, y: b.y - 6, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 3.8,
+          x: b.x, y: b.y - 6, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 4.2,
           dmg: Math.max(4, Math.round(b.dmg * 0.35)), blast: Math.max(18, Math.round(b.blast * 0.4)), windFactor: b.windFactor,
           homingStacks: 0, subHomingBonus: 0, pierce: b.pierce, bounce: Math.min(3, (b.bounce > 0 ? 1 : 0) + (b.subBounceBonus || 0)),
           subBounceBonus: 0, cluster: 0, isSub: true, ownerSlot: b.ownerSlot, age: 0,
@@ -892,8 +923,8 @@
         subShots.push(sub);
       }
       if (subShots.length) {
-        addRemoteShots(subShots, b.ownerSlot, true);
-        sendAction({ type: "fire", shots: subShots, isSubBatch: true });
+        addShots(subShots, b.ownerSlot, true, players[b.ownerSlot]?.aimDeg ?? angleDeg);
+        sendAction({ type: "fire", shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true });
       }
     }
 
@@ -906,7 +937,7 @@
 
     function explode(b) {
       carveTerrain(b.x, b.y, b.blast, false);
-      explosions.push({ x: b.x, y: b.y, r: 8, maxR: b.blast, alpha: 1 });
+      explosions.push({ x: b.x, y: b.y, r: 10, maxR: b.blast, alpha: 1 });
       if (b.isRemoteVisual) return;
       spawnCluster(b);
       const author = mySlot() || "p1";
@@ -914,8 +945,8 @@
         sendAction({ type: "carve", x: b.x, y: b.y, radius: b.blast });
         for (const targetSlot of ["p1", "p2"]) {
           const target = players[targetSlot], dist = Math.hypot(target.x - b.x, target.y - b.y);
-          if (dist < b.blast + target.r) {
-            const dmg = Math.max(5, Math.round(b.dmg * (targetSlot === author ? 0.75 : 1) * (1 - dist / (b.blast + target.r + 35))));
+          if (dist < b.blast + target.r + 12) {
+            const dmg = Math.max(8, Math.round(b.dmg * (targetSlot === author ? 0.5 : 1) * (1 - dist / (b.blast + target.r + 45))));
             target.hp = Math.max(0, target.hp - dmg);
             if (mode === "pvp") sendAction({ type: "hit", targetSlot, dmg });
             else if (players.p1.hp <= 0 || players.p2.hp <= 0) {
@@ -932,9 +963,9 @@
       if (now - lastPosSentAt < 35) return;
       lastPosSentAt = now;
       if (isHost) {
-        broadcastToAll({ type: "worldPos", slot, x: p.x, y: p.y });
+        broadcastToAll({ type: "worldPos", slot, x: p.x, y: p.y, aimDeg: p.aimDeg });
       } else if (hostConn?.open) {
-        hostConn.send({ type: "pos", peerId: myPeerId, slot, x: p.x, y: p.y }); bumpNet("tx");
+        hostConn.send({ type: "pos", peerId: myPeerId, slot, x: p.x, y: p.y, aimDeg: p.aimDeg }); bumpNet("tx");
       }
     }
 
@@ -945,11 +976,11 @@
         let moved = false;
         if (keys["KeyA"] && moveLeft > 0) { const nx = Math.max(minX, p.x - 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; moved = true; }
         if (keys["KeyD"] && moveLeft > 0) { const nx = Math.min(maxX, p.x + 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; moved = true; }
+        if (keys["ArrowUp"]) { angleDeg = normalizeAngle(angleDeg + 1.4); p.aimDeg = angleDeg; moved = true; }
+        if (keys["ArrowDown"]) { angleDeg = normalizeAngle(angleDeg - 1.4); p.aimDeg = angleDeg; moved = true; }
+        if (keys["ArrowLeft"]) { angleDeg = normalizeAngle(angleDeg + 1.8); p.aimDeg = angleDeg; moved = true; }
+        if (keys["ArrowRight"]) { angleDeg = normalizeAngle(angleDeg - 1.8); p.aimDeg = angleDeg; moved = true; }
         if (moved) maybeSendPos(slot, p);
-        if (keys["ArrowUp"]) angleDeg = normalizeAngle(angleDeg + 1.4);
-        if (keys["ArrowDown"]) angleDeg = normalizeAngle(angleDeg - 1.4);
-        if (keys["ArrowLeft"]) angleDeg = normalizeAngle(angleDeg + 1.8);
-        if (keys["ArrowRight"]) angleDeg = normalizeAngle(angleDeg - 1.8);
         if (keys["KeyE"]) power = Math.min(100, power + 0.9);
         if (keys["KeyQ"]) power = Math.max(25, power - 0.9);
       }
@@ -977,9 +1008,12 @@
             }
           }
           b.x += b.vx; b.y += b.vy;
+          const trail = shotTrails.find((t) => t.id === b.shotId);
+          if (trail) { trail.points.push({ x: b.x, y: b.y }); if (trail.points.length > 26) trail.points.shift(); }
+
           const hitGround = isSolidAt(b.x, b.y), out = b.x < -50 || b.x > W + 50 || b.y > H + 50;
-          const hitP1 = Math.hypot(b.x - players.p1.x, b.y - players.p1.y) < players.p1.r + b.r;
-          const hitP2 = Math.hypot(b.x - players.p2.x, b.y - players.p2.y) < players.p2.r + b.r;
+          const hitP1 = Math.hypot(b.x - players.p1.x, b.y - players.p1.y) < players.p1.r + b.r + 4;
+          const hitP2 = Math.hypot(b.x - players.p2.x, b.y - players.p2.y) < players.p2.r + b.r + 4;
           if (hitP1 || hitP2) { explode(b); projectiles.splice(i, 1); }
           else if (hitGround) {
             if (b.bounce > 0) { b.bounce--; carveTerrain(b.x, b.y, Math.max(8, b.blast * 0.25), false); escapeTerrainUp(b, 12); b.vy = -Math.max(3.5, Math.abs(b.vy) * (b.isSub ? 0.62 : 0.72)); b.vx *= b.isSub ? 0.72 : 0.85; explosions.push({ x: b.x, y: b.y, r: 5, maxR: Math.max(14, b.blast * 0.35), alpha: 0.7 }); }
@@ -996,6 +1030,8 @@
       }
       if (terrainDirty) { syncTerrainPixels(); terrainDirty = false; }
       for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].r += (explosions[i].maxR - explosions[i].r) * 0.22; explosions[i].alpha -= 0.04; if (explosions[i].alpha <= 0) explosions.splice(i, 1); }
+      for (let i = muzzleFlashes.length - 1; i >= 0; i--) { muzzleFlashes[i].r *= 0.86; muzzleFlashes[i].alpha -= 0.08; if (muzzleFlashes[i].alpha <= 0) muzzleFlashes.splice(i, 1); }
+      for (let i = shotTrails.length - 1; i >= 0; i--) { shotTrails[i].alpha -= 0.018; if (shotTrails[i].alpha <= 0) shotTrails.splice(i, 1); }
     }
 
     function drawMeter(x, y, w, h, val, maxVal, fillColor, label) {
@@ -1007,15 +1043,57 @@
 
     function draw() {
       ctx.clearRect(0, 0, W, H); ctx.drawImage(terrainCanvas, 0, 0);
-      if (isMyTurn()) {
-        const shooter = players[mySlot() || "p1"], rad = (angleDeg * Math.PI) / 180, len = 36 + power * 0.65;
-        ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 3; ctx.setLineDash([6, 5]); ctx.beginPath();
-        ctx.moveTo(shooter.x, shooter.y); ctx.lineTo(shooter.x + Math.cos(rad) * len, shooter.y - Math.sin(rad) * len);
-        ctx.stroke(); ctx.setLineDash([]);
+
+      for (const t of shotTrails) {
+        if (t.points.length < 2) continue;
+        ctx.save();
+        ctx.strokeStyle = t.color;
+        ctx.globalAlpha = Math.max(0, t.alpha);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(t.points[0].x, t.points[0].y);
+        for (let i = 1; i < t.points.length; i++) ctx.lineTo(t.points[i].x, t.points[i].y);
+        ctx.stroke();
+        ctx.restore();
       }
+
+      for (const slot of ["p1", "p2"]) {
+        const p = players[slot];
+        const isActive = phase === "play" && activeSlot === slot;
+        const rad = ((slot === mySlot() ? angleDeg : p.aimDeg) * Math.PI) / 180;
+        const len = isActive ? 42 + power * 0.65 : 26;
+        ctx.save();
+        ctx.strokeStyle = slot === mySlot() ? "#ffd166" : "#ff9b9b";
+        ctx.lineWidth = isActive ? 3.5 : 2;
+        if (isActive) ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + Math.cos(rad) * len, p.y - Math.sin(rad) * len);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const mf of muzzleFlashes) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, mf.alpha);
+        ctx.fillStyle = mf.color;
+        ctx.beginPath();
+        ctx.arc(mf.x, mf.y, mf.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
       for (const p of [players.p1, players.p2]) { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
-      for (const b of projectiles) { ctx.fillStyle = (!b.isSub && b.homingStacks > 0) ? "#c084fc" : (b.bounce > 0 ? "#7ef9ff" : (b.isSub ? "#ffe8a3" : "#ffd166")); ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); }
-      for (const ex of explosions) { ctx.fillStyle = `rgba(255, 190, 90, ${ex.alpha})`; ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2); ctx.fill(); }
+      for (const b of projectiles) {
+        ctx.fillStyle = (!b.isSub && b.homingStacks > 0) ? "#c084fc" : (b.bounce > 0 ? "#7ef9ff" : (b.isSub ? "#ffe8a3" : "#ffd166"));
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5; ctx.stroke();
+      }
+      for (const ex of explosions) {
+        ctx.fillStyle = `rgba(255, 190, 90, ${ex.alpha})`;
+        ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = `rgba(255, 95, 95, ${ex.alpha})`; ctx.lineWidth = 2.5; ctx.stroke();
+      }
 
       drawMeter(24, 16, 250, 18, players.p1.hp, players.p1.maxHp, "#4ea8de", `P1 HP ${Math.ceil(players.p1.hp)}/${players.p1.maxHp}`);
       drawMeter(24, 40, 250, 14, moveLeft, moveMax, "#5eead4", `이동 ${Math.round(moveLeft)}/${Math.round(moveMax)}`);
