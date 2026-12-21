@@ -376,6 +376,17 @@
     };
     const projectiles = [], explosions = [];
 
+    function attachPeerEvents(p, label) {
+      p.on("error", (err) => {
+        console.error(`[Peer ${label}]`, err);
+        statusEl.textContent = `연결 오류(${label}): ${err?.type || err?.message || err}`;
+      });
+      p.on("disconnected", () => {
+        statusEl.textContent = `시그널 서버 끊김(${label}) · 재연결 시도 중`;
+        try { p.reconnect(); } catch (_) {}
+      });
+    }
+
     function myRole() {
       if (mode === "practice") return "player";
       const meEntry = roster.find((r) => r.peerId === myPeerId);
@@ -713,7 +724,11 @@
     }
 
     hostBtn.onclick = () => {
-      isHost = true; peer = new Peer();
+      if (peer) { try { peer.destroy(); } catch (_) {} }
+      isHost = true;
+      statusEl.textContent = "방 생성 중...";
+      peer = new Peer({ debug: 1 });
+      attachPeerEvents(peer, "host");
       peer.on("open", (id) => {
         myPeerId = id; roomInput.value = id; roster = [{ peerId: id, name: "나", role: "player", isHost: true }];
         startMatchBtn.disabled = false; updateRoleUI(); updateNormalSubButtons(); statusEl.textContent = "방 생성됨! 친구들에게 코드를 공유하세요.";
@@ -723,20 +738,40 @@
         c.on("open", () => syncRoster());
         c.on("data", (msg) => handleHostMessage(msg.peerId || pid, msg));
         c.on("close", () => { clientConns.delete(pid); roster = roster.filter((r) => r.peerId !== pid); syncRoster(); });
+        c.on("error", (err) => console.error("[clientConn error]", err));
       });
     };
 
     joinBtn.onclick = () => {
-      const code = roomInput.value.trim(); if (!code) return;
-      isHost = false; peer = new Peer();
+      const code = roomInput.value.trim();
+      if (!code) { statusEl.textContent = "방 코드를 먼저 입력하세요."; return; }
+      if (peer) { try { peer.destroy(); } catch (_) {} }
+      isHost = false;
+      statusEl.textContent = "연결 중...";
+      peer = new Peer({ debug: 1 });
+      attachPeerEvents(peer, "join");
       peer.on("open", (id) => {
-        myPeerId = id; hostConn = peer.connect(code);
+        myPeerId = id;
+        hostConn = peer.connect(code, { reliable: true });
+        const connectTimeout = setTimeout(() => {
+          if (!hostConn?.open) statusEl.textContent = "방 연결 시간 초과 (코드 또는 네트워크 확인)";
+        }, 8000);
         hostConn.on("open", () => {
+          clearTimeout(connectTimeout);
           hostConn.send({ type: "hello", peerId: myPeerId });
           hostConn.send({ type: "pos", peerId: myPeerId, x: players.p2.x, y: players.p2.y });
           statusEl.textContent = "방 연결됨! 방장이 라운드를 시작합니다.";
         });
         hostConn.on("data", handleClientMessage);
+        hostConn.on("error", (err) => {
+          clearTimeout(connectTimeout);
+          console.error("[hostConn error]", err);
+          statusEl.textContent = `참가 오류: ${err?.type || err?.message || err}`;
+        });
+        hostConn.on("close", () => {
+          clearTimeout(connectTimeout);
+          statusEl.textContent = "방 연결이 종료되었습니다.";
+        });
       });
     };
 
