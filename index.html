@@ -448,10 +448,10 @@
       });
     }
 
-    function broadcastToAll(msg, excludePeerId = null) {
+    function broadcastToAll(msg, excludeConn = null) {
       if (!isHost) return;
-      for (const [pid, c] of clientConns.entries()) {
-        if (pid !== excludePeerId && c.open) c.send(msg);
+      for (const c of clientConns.values()) {
+        if (c && c !== excludeConn && c.open) c.send(msg);
       }
     }
 
@@ -658,7 +658,7 @@
       p.vy = 0;
     }
 
-    function handleHostMessage(senderPid, msg) {
+    function handleHostMessage(senderConn, senderPid, msg) {
       if (msg.type === "hello") {
         if (!roster.find((r) => r.peerId === senderPid)) {
           const hasOppPlayer = roster.some((r) => !r.isHost && r.role === "player");
@@ -672,18 +672,23 @@
 
       if (msg.type === "pos") {
         applyRemotePos("p2", msg.x, msg.y);
-        broadcastToAll({ type: "worldPos", slot: "p2", x: players.p2.x, y: players.p2.y }, senderPid);
+        broadcastToAll({ type: "worldPos", slot: "p2", x: players.p2.x, y: players.p2.y }, senderConn);
       } else if (msg.type === "hp") {
         players.p2.hp = msg.hp; players.p2.maxHp = msg.maxHp;
-        broadcastToAll({ type: "worldHp", slot: "p2", hp: msg.hp, maxHp: msg.maxHp }, senderPid);
+        broadcastToAll({ type: "worldHp", slot: "p2", hp: msg.hp, maxHp: msg.maxHp }, senderConn);
       } else if (msg.type === "fire") {
         clearSettleTimer();
         phase = "flying";
-        for (const b of msg.shots) projectiles.push({ ...b, ownerSlot: "p2", age: 0 });
-        broadcastToAll({ type: "worldFire", slot: "p2", shots: msg.shots }, senderPid);
+        const normalizedShots = (msg.shots || []).map((b) => ({
+          ...b,
+          ownerSlot: "p2",
+          age: 0,
+        }));
+        for (const b of normalizedShots) projectiles.push(b);
+        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots }, senderConn);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
-        broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, senderPid);
+        broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, senderConn);
       } else if (msg.type === "hit") {
         if (phase === "pick") return;
         const target = players[msg.targetSlot]; if (!target) return;
@@ -731,7 +736,14 @@
       } else if (msg.type === "worldCarve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
       } else if (msg.type === "worldFire") {
-        clearSettleTimer(); phase = "flying"; for (const b of msg.shots) projectiles.push({ ...b, ownerSlot: msg.slot, age: 0 });
+        clearSettleTimer();
+        clearPickTimer();
+        overlay.classList.remove("show");
+        phase = "flying";
+        const slot = msg.slot || "p1";
+        for (const b of (msg.shots || [])) {
+          projectiles.push({ ...b, ownerSlot: slot, age: 0 });
+        }
       } else if (msg.type === "roundEndPick") {
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot);
@@ -751,7 +763,7 @@
       peer.on("connection", (c) => {
         const pid = c.peer; clientConns.set(pid, c);
         c.on("open", () => syncRoster());
-        c.on("data", (msg) => handleHostMessage(msg.peerId || pid, msg));
+        c.on("data", (msg) => handleHostMessage(c, msg?.peerId || pid, msg));
         c.on("close", () => { clientConns.delete(pid); roster = roster.filter((r) => r.peerId !== pid); syncRoster(); });
         c.on("error", (err) => console.error("[clientConn error]", err));
       });
