@@ -362,13 +362,14 @@
     const clientConns = new Map();
     let roster = [], activeOpponentPeerId = null;
 
-    let mode = "pvp", phase = "wait", activeSlot = "p1", shotsInCycle = 0, round = 1, cycleSeq = 0;
+    let mode = "pvp", phase = "wait", activeSlot = "p1", shotsInCycle = 0, round = 1, cycleSeq = 0, shotCounter = 0;
     let scores = { p1: 0, p2: 0 }, wind = 0, myStats = defaultStats(), pickedCounts = {};
     let currentChoices = [], myPicked = false, oppPickedReady = false, pickDeadline = 0;
     let pickInterval = null, pickedRetryTimer = null, hostPickFallbackTimer = null, p2FallbackTimer = null, settleTimer = null;
     let postPickAction = "cycleComplete", normalSubHoming = 0, normalSubBounce = 0;
     let moveMax = BASE_MOVE, moveLeft = BASE_MOVE, angleDeg = 45, power = 65;
     let lastPosSentAt = 0;
+    const seenShotIds = new Set();
     const keys = {};
 
     const players = {
@@ -399,6 +400,7 @@
       if (mode === "practice") return "p1";
       if (isHost) return "p1";
       if (myRole() === "player") return "p2";
+      if (hostConn?.open) return "p2";
       return null;
     }
 
@@ -409,7 +411,7 @@
     }
 
     function updateNormalSubButtons() {
-      const canAct = myRole() === "player";
+      const canAct = myRole() === "player" || Boolean(hostConn?.open);
       subHomingBtn.disabled = !canAct; subBounceBtn.disabled = !canAct;
       subHomingBtn.classList.toggle("on", normalSubHoming > 0);
       subBounceBtn.classList.toggle("on", normalSubBounce > 0);
@@ -451,7 +453,9 @@
     function broadcastToAll(msg, excludeConn = null) {
       if (!isHost) return;
       for (const c of clientConns.values()) {
-        if (c && c !== excludeConn && c.open) c.send(msg);
+        if (c && c !== excludeConn && c.open) {
+          try { c.send(msg); } catch (err) { console.error("[broadcast send err]", err); }
+        }
       }
     }
 
@@ -515,9 +519,24 @@
       players.p2.y = findSurfaceY(players.p2.x, 0) - players.p2.r;
     }
 
+    function enqueueShots(shots, slot, forceClear = false) {
+      if (forceClear) projectiles.length = 0;
+      for (const b of (shots || [])) {
+        const sid = b.shotId || `${slot}-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
+        if (seenShotIds.has(sid)) continue;
+        seenShotIds.add(sid);
+        if (seenShotIds.size > 500) {
+          const first = seenShotIds.values().next().value;
+          seenShotIds.delete(first);
+        }
+        projectiles.push({ ...b, shotId: sid, ownerSlot: slot, age: 0 });
+      }
+    }
+
     function startRound(isNewMatch = false, presetIdx = null) {
       clearPickTimer();
       clearSettleTimer();
+      seenShotIds.clear();
       if (isNewMatch) {
         round = 1; cycleSeq = 0; scores = { p1: 0, p2: 0 }; myStats = defaultStats(); pickedCounts = {}; renderSkills(); terrainIndex = 0;
       }
@@ -565,7 +584,6 @@
       }, 100);
     }
 
-    // 턴 전환 시에는 위치와 맵을 초기화하지 않고 현재 상태(좌표/크레이터)를 유지합니다.
     function applyCycleAdvance(nextWind) {
       clearPickTimer();
       clearSettleTimer();
@@ -646,7 +664,9 @@
     function sendAction(data) {
       if (mode !== "pvp") return;
       if (isHost) broadcastToAll(data);
-      else if (hostConn?.open) hostConn.send({ ...data, peerId: myPeerId });
+      else if (hostConn?.open) {
+        try { hostConn.send({ ...data, peerId: myPeerId }); } catch (err) { console.error("[hostConn send err]", err); }
+      }
     }
 
     function applyRemotePos(slot, x, y) {
@@ -659,14 +679,22 @@
     }
 
     function handleHostMessage(senderConn, senderPid, msg) {
+      if (!msg || typeof msg !== "object") return;
       if (msg.type === "hello") {
         if (!roster.find((r) => r.peerId === senderPid)) {
           const hasOppPlayer = roster.some((r) => !r.isHost && r.role === "player");
           roster.push({ peerId: senderPid, name: `참가자 ${roster.length}`, role: hasOppPlayer ? "spectator" : "player", isHost: false });
         }
-        syncRoster(); return;
+        syncRoster();
+        return;
       }
-      const sender = roster.find((r) => r.peerId === senderPid);
+      let sender = roster.find((r) => r.peerId === senderPid);
+      if (!sender && senderConn?.open) {
+        const hasOppPlayer = roster.some((r) => !r.isHost && r.role === "player");
+        sender = { peerId: senderPid, name: `참가자 ${roster.length}`, role: hasOppPlayer ? "spectator" : "player", isHost: false };
+        roster.push(sender);
+        syncRoster();
+      }
       if (!sender || sender.role !== "player") return;
       if (!activeOpponentPeerId) activeOpponentPeerId = senderPid;
 
@@ -678,25 +706,24 @@
         broadcastToAll({ type: "worldHp", slot: "p2", hp: msg.hp, maxHp: msg.maxHp }, senderConn);
       } else if (msg.type === "fire") {
         clearSettleTimer();
+        clearPickTimer();
+        overlay.classList.remove("show");
         phase = "flying";
-        const normalizedShots = (msg.shots || []).map((b) => ({
-          ...b,
-          ownerSlot: "p2",
-          age: 0,
-        }));
-        for (const b of normalizedShots) projectiles.push(b);
-        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots }, senderConn);
+        const normalizedShots = (msg.shots || []).map((b) => ({ ...b, ownerSlot: "p2", age: 0 }));
+        enqueueShots(normalizedShots, "p2", false);
+        // P2 포함 모든 연결에 worldFire를 전송해 양쪽 탄환 동기화를 보장합니다.
+        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, isSubBatch: Boolean(msg.isSubBatch) }, null);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
-        broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, senderConn);
+        broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, null);
       } else if (msg.type === "hit") {
         if (phase === "pick") return;
         const target = players[msg.targetSlot]; if (!target) return;
         target.hp = Math.max(0, target.hp - msg.dmg);
-        broadcastToAll({ type: "worldHp", slot: msg.targetSlot, hp: target.hp, maxHp: target.maxHp });
+        broadcastToAll({ type: "worldHp", slot: msg.targetSlot, hp: target.hp, maxHp: target.maxHp }, null);
         if (players.p1.hp <= 0 || players.p2.hp <= 0) {
           const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
-          scores[winnerSlot]++; broadcastToAll({ type: "roundEndPick", winnerSlot, scores, cycleSeq }); openTurnSkillPick("nextRound", winnerSlot);
+          scores[winnerSlot]++; broadcastToAll({ type: "roundEndPick", winnerSlot, scores, cycleSeq }, null); openTurnSkillPick("nextRound", winnerSlot);
         }
       } else if (msg.type === "pickedReady") {
         oppPickedReady = true;
@@ -705,10 +732,11 @@
     }
 
     function handleClientMessage(msg) {
+      if (!msg || typeof msg !== "object") return;
       if (msg.type === "roster") {
         roster = msg.roster || []; activeOpponentPeerId = msg.activeOpponentPeerId || null; updateRoleUI(); updateNormalSubButtons();
       } else if (msg.type === "roundStart") {
-        clearPickTimer(); clearSettleTimer(); mode = "pvp"; round = msg.round;
+        clearPickTimer(); clearSettleTimer(); seenShotIds.clear(); mode = "pvp"; round = msg.round;
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; wind = msg.wind;
         applyTerrainPreset(msg.terrainIdx, false);
@@ -718,7 +746,7 @@
         if (mySlot() === "p2" && hostConn?.open) hostConn.send({ type: "hp", peerId: myPeerId, hp: players.p2.hp, maxHp: players.p2.maxHp });
         statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴`;
       } else if (msg.type === "turn") {
-        clearP2Fallback(); clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show"); projectiles.length = 0;
+        clearP2Fallback(); clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show");
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         activeSlot = msg.activeSlot; shotsInCycle = msg.shotsInCycle; wind = msg.wind; myPicked = false; resetTurnMove(); phase = "play";
         statusEl.textContent = isMyTurn() ? "내 턴! 조준 후 Space 발사" : "상대 턴...";
@@ -741,9 +769,7 @@
         overlay.classList.remove("show");
         phase = "flying";
         const slot = msg.slot || "p1";
-        for (const b of (msg.shots || [])) {
-          projectiles.push({ ...b, ownerSlot: slot, age: 0 });
-        }
+        enqueueShots(msg.shots, slot, !msg.isSubBatch && slot !== mySlot());
       } else if (msg.type === "roundEndPick") {
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot);
@@ -816,20 +842,26 @@
     };
 
     function fireWeapon() {
-      if (!isMyTurn()) return;
+      if (phase === "pick" || phase === "wait") return;
+      if (phase === "flying" && projectiles.length > 0) return;
+      if (!isMyTurn() && !(phase === "flying" && projectiles.length === 0 && mySlot() !== null)) return;
       clearSettleTimer();
       const slot = mySlot() || "p1", shooter = players[slot], rad = (angleDeg * Math.PI) / 180, speed = (power / 100) * 22;
       const count = 1 + myStats.extraShots, dmg = 24 + myStats.dmgBonus, blast = 48 + myStats.blastBonus, shots = [];
       for (let i = 0; i < count; i++) {
         const a = rad + (i - (count - 1) / 2) * 0.08;
+        const shotId = `${slot}-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
         const b = {
+          shotId,
           x: shooter.x + Math.cos(a) * 20, y: shooter.y - Math.sin(a) * 20, vx: Math.cos(a) * speed, vy: -Math.sin(a) * speed,
           r: 6, dmg, blast, windFactor: myStats.windResist, homingStacks: myStats.homingStacks, subHomingBonus: normalSubHoming,
           pierce: myStats.pierce, bounce: myStats.bounce, subBounceBonus: normalSubBounce, cluster: myStats.cluster, isSub: false, ownerSlot: slot, age: 0,
         };
-        projectiles.push(b); shots.push(b);
+        shots.push(b);
       }
-      phase = "flying"; sendAction({ type: "fire", shots });
+      enqueueShots(shots, slot, false);
+      phase = "flying";
+      sendAction({ type: "fire", shots, isSubBatch: false });
     }
 
     window.addEventListener("keydown", (e) => {
@@ -842,7 +874,7 @@
         }
         return;
       }
-      if (isMyTurn() && e.code === "Space") fireWeapon();
+      if (e.code === "Space") fireWeapon();
     });
     window.addEventListener("keyup", (e) => (keys[e.code] = false));
 
@@ -851,15 +883,22 @@
       const count = 4 + b.cluster * 2, subShots = [];
       for (let k = 0; k < count; k++) {
         const a = -Math.PI * (0.2 + (0.6 * k) / Math.max(1, count - 1)), spd = 4.4 + Math.random() * 2.9;
+        const shotId = `${b.ownerSlot}-sub-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
         const sub = {
+          shotId,
           x: b.x, y: b.y - 6, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 3.8,
           dmg: Math.max(4, Math.round(b.dmg * 0.35)), blast: Math.max(18, Math.round(b.blast * 0.4)), windFactor: b.windFactor,
           homingStacks: 0, subHomingBonus: 0, pierce: b.pierce, bounce: Math.min(3, (b.bounce > 0 ? 1 : 0) + (b.subBounceBonus || 0)),
           subBounceBonus: 0, cluster: 0, isSub: true, ownerSlot: b.ownerSlot, age: 0,
         };
-        escapeTerrainUp(sub, 12); projectiles.push(sub); if (sub.ownerSlot === mySlot()) subShots.push(sub);
+        escapeTerrainUp(sub, 12);
+        if (sub.ownerSlot === mySlot()) subShots.push(sub);
+        else projectiles.push(sub);
       }
-      if (subShots.length) sendAction({ type: "fire", shots: subShots });
+      if (subShots.length) {
+        enqueueShots(subShots, b.ownerSlot, false);
+        sendAction({ type: "fire", shots: subShots, isSubBatch: true });
+      }
     }
 
     function applyPlayerGravity(p) {
