@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2인 온라인 포트리스 - 턴제 스킬 & 관전 로비</title>
+  <title>2인 온라인 포트리스 - 랜덤 선공 · 14종 맵 · 무제한 이동</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -206,7 +206,7 @@
     <button class="wbtn selected" type="button">일반탄</button>
     <button id="subHomingBtn" class="wbtn" type="button">파편 유도: OFF</button>
     <button id="subBounceBtn" class="wbtn" type="button">파편 바운스: OFF</button>
-    <span id="hudInfo" class="sub">A/D 이동 · ↑/↓ 각도 · ←/→ 회전 · Q/E 파워 · Space 발사</span>
+    <span id="hudInfo" class="sub">A/D 이동(한계선 없음) · ↑/↓ 각도 · ←/→ 회전 · Q/E 파워 · Space 발사</span>
   </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -254,26 +254,105 @@
     let terrainDirty = false;
 
     const TERRAIN_PRESETS = [
-      { id: "hill", name: "중앙 언덕", fn: (x) => GROUND_Y - Math.exp(-Math.pow((x - W / 2) / 240, 2)) * 180 },
-      { id: "winding", name: "구불구불 계곡", fn: (x) => GROUND_Y - 75 - Math.sin(x * 0.011) * 95 - Math.cos(x * 0.025) * 35 },
+      { id: "hill", name: "중앙 언덕", fill: "#253046", stroke: "#4f6287", fn: (x) => GROUND_Y - Math.exp(-Math.pow((x - W / 2) / 240, 2)) * 180 },
+      { id: "winding", name: "구불구불 계곡", fill: "#223447", stroke: "#4d789e", fn: (x) => GROUND_Y - 75 - Math.sin(x * 0.011) * 95 - Math.cos(x * 0.025) * 35 },
       {
-        id: "cliffs",
-        name: "양쪽 절벽",
-        fn: (x) => {
-          const leftCliff = x < W * 0.26 ? -185 : 0;
-          const rightCliff = x > W * 0.74 ? -185 : 0;
-          const midDip = Math.exp(-Math.pow((x - W / 2) / 180, 2)) * 65;
-          return GROUND_Y - 30 + leftCliff + rightCliff + midDip;
-        },
+        id: "cliffs", name: "양쪽 절벽", fill: "#2b2d42", stroke: "#6c729c",
+        fn: (x) => GROUND_Y - 30 + (x < W * 0.26 ? -185 : 0) + (x > W * 0.74 ? -185 : 0) + Math.exp(-Math.pow((x - W / 2) / 180, 2)) * 65,
       },
       {
-        id: "steps",
-        name: "계단형 요새",
+        id: "steps", name: "계단형 요새", fill: "#2d3548", stroke: "#67799e",
         fn: (x) => {
           const step = Math.floor(x / 195);
           const heights = [-40, -135, -220, -270, -210, -140, -70, -160];
           return GROUND_Y + (heights[step % heights.length] || -80);
         },
+      },
+      {
+        id: "dongle", name: "동글 구름밭", fill: "#33415c", stroke: "#93c5fd",
+        fn: (x) => {
+          const bumps =
+            Math.abs(Math.sin(x * 0.0085)) * 115 +
+            Math.abs(Math.cos(x * 0.019)) * 42 +
+            Math.exp(-Math.pow((x - W * 0.5) / 170, 2)) * 65;
+          return GROUND_Y - 35 - bumps;
+        },
+      },
+      {
+        id: "city", name: "건물 스카이라인", fill: "#1f293d", stroke: "#38bdf8",
+        fn: (x) => {
+          const buildings = [
+            [0, 140, -120], [140, 270, -250], [270, 410, -160], [410, 560, -310],
+            [560, 710, -195], [710, 880, -355], [880, 1030, -210], [1030, 1190, -290],
+            [1190, 1360, -170], [1360, W, -230],
+          ];
+          for (const [a, b, h] of buildings) if (x >= a && x < b) return GROUND_Y + h;
+          return GROUND_Y - 120;
+        },
+      },
+      {
+        id: "planet", name: "행성 곡률", fill: "#3b2848", stroke: "#c084fc",
+        fn: (x) => {
+          const nx = (x - W / 2) / (W / 2);
+          const curve = (1 - nx * nx) * 195;
+          const crater1 = -Math.exp(-Math.pow((x - W * 0.34) / 68, 2)) * 90;
+          const crater2 = -Math.exp(-Math.pow((x - W * 0.67) / 82, 2)) * 105;
+          return GROUND_Y - 25 - curve - crater1 - crater2;
+        },
+      },
+      {
+        id: "crater", name: "대형 분화구", fill: "#2e2a38", stroke: "#a78bfa",
+        fn: (x) => {
+          const d = (x - W / 2) / 340;
+          const bowl = Math.exp(-d * d) * 220;
+          const rim = Math.exp(-Math.pow((Math.abs(x - W / 2) - 340) / 85, 2)) * 135;
+          return GROUND_Y - 60 + bowl - rim;
+        },
+      },
+      {
+        id: "twin_peaks", name: "쌍봉 산맥", fill: "#243b3a", stroke: "#5eead4",
+        fn: (x) => {
+          const p1 = Math.exp(-Math.pow((x - W * 0.3) / 145, 2)) * 255;
+          const p2 = Math.exp(-Math.pow((x - W * 0.7) / 145, 2)) * 255;
+          return GROUND_Y - 20 - Math.max(p1, p2);
+        },
+      },
+      {
+        id: "bridge", name: "협곡 다리", fill: "#3a3228", stroke: "#fbbf24",
+        fn: (x) => {
+          const gorge = Math.exp(-Math.pow((x - W / 2) / 155, 2)) * 165;
+          const deck = Math.exp(-Math.pow((x - W / 2) / 110, 2)) * 150;
+          return GROUND_Y - 125 + gorge - deck;
+        },
+      },
+      {
+        id: "bunker", name: "지하 벙커", fill: "#263238", stroke: "#94a3b8",
+        fn: (x) => {
+          const roof = Math.exp(-Math.pow((x - W / 2) / 290, 2)) * 240;
+          const slit = Math.exp(-Math.pow((x - W / 2) / 55, 2)) * 195;
+          return GROUND_Y - 35 - roof + slit;
+        },
+      },
+      {
+        id: "citadel", name: "성채 탑", fill: "#352c3d", stroke: "#f472b6",
+        fn: (x) => {
+          const tower = Math.exp(-Math.pow((x - W / 2) / 95, 2)) * 310;
+          const wall = Math.cos(x * 0.04) * 18;
+          return GROUND_Y - 70 - tower + wall;
+        },
+      },
+      {
+        id: "pyramids", name: "삼각 피라미드", fill: "#3d3322", stroke: "#f59e0b",
+        fn: (x) => {
+          const tri1 = Math.max(0, 230 - Math.abs(x - W * 0.28) * 0.62);
+          const tri2 = Math.max(0, 270 - Math.abs(x - W * 0.55) * 0.65);
+          const tri3 = Math.max(0, 210 - Math.abs(x - W * 0.82) * 0.6);
+          return GROUND_Y - 25 - Math.max(tri1, tri2, tri3);
+        },
+      },
+      {
+        id: "waves", name: "해일 파도", fill: "#1b3648", stroke: "#38bdf8",
+        fn: (x) => GROUND_Y - 95 - Math.sin(x * 0.014) * 90 - Math.sin(x * 0.031 + 1.2) * 35,
       },
     ];
     let terrainIndex = 0;
@@ -285,7 +364,7 @@
       if (keepCarve) return;
       tCtx.globalCompositeOperation = "source-over";
       tCtx.clearRect(0, 0, W, H);
-      tCtx.fillStyle = "#253046";
+      tCtx.fillStyle = currentTerrainPreset.fill || "#253046";
       tCtx.beginPath();
       tCtx.moveTo(0, H);
       for (let x = 0; x <= W; x += 6) {
@@ -294,8 +373,8 @@
       tCtx.lineTo(W, H);
       tCtx.closePath();
       tCtx.fill();
-      tCtx.strokeStyle = "#4f6287";
-      tCtx.lineWidth = 2;
+      tCtx.strokeStyle = currentTerrainPreset.stroke || "#4f6287";
+      tCtx.lineWidth = 2.5;
       tCtx.stroke();
       syncTerrainPixels();
       terrainDirty = false;
@@ -385,6 +464,10 @@
       p2: { x: W - 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#f28482", aimDeg: 135 },
     };
     const projectiles = [], explosions = [], muzzleFlashes = [], shotTrails = [];
+
+    function rollStarterSlot() {
+      return Math.random() < 0.5 ? "p1" : "p2";
+    }
 
     function attachPeerEvents(p, label) {
       p.on("error", (err) => {
@@ -576,17 +659,19 @@
       if (isHost || mode === "practice") { players.p1.maxHp = myStats.maxHp; players.p1.hp = myStats.maxHp; players.p2.maxHp = 100; players.p2.hp = 100; }
       placePlayersOnTerrain();
       angleDeg = 45; projectiles.length = 0; explosions.length = 0; muzzleFlashes.length = 0; shotTrails.length = 0;
-      shotsInCycle = 0; activeSlot = "p1";
+      shotsInCycle = 0;
+      const starterSlot = rollStarterSlot();
+      activeSlot = starterSlot;
       resetTurnMove(); myPicked = false; oppPickedReady = false; overlay.classList.remove("show"); phase = "play";
 
       if (mode === "practice") {
-        rollWind(); statusEl.textContent = `훈련장 (${currentTerrainPreset.name}) · 2발 후 스킬 선택`;
+        rollWind(); statusEl.textContent = `훈련장 (${currentTerrainPreset.name}) · 선공 ${starterSlot.toUpperCase()}`;
       } else if (isHost) {
         const w = rollWind();
-        broadcastToAll({ type: "roundStart", round, cycleSeq, scores, wind: w, terrainIdx: nextPreset, p1MaxHp: players.p1.maxHp, activeOpponentPeerId });
-        statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴!`;
+        broadcastToAll({ type: "roundStart", round, cycleSeq, scores, wind: w, terrainIdx: nextPreset, p1MaxHp: players.p1.maxHp, starterSlot, activeOpponentPeerId });
+        statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 선공 ${starterSlot.toUpperCase()}!`;
       } else {
-        statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴 대기 중...`;
+        statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 턴 대기 중...`;
       }
       updateRoleUI(); updateNormalSubButtons();
     }
@@ -616,14 +701,15 @@
       }, 100);
     }
 
-    function applyCycleAdvance(nextWind) {
+    function applyCycleAdvance(nextWind, starterSlot = null) {
       clearPickTimer();
       clearSettleTimer();
       overlay.classList.remove("show");
-      projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
+      projectiles.length = 0; explosions.length = 0; shotsInCycle = 0;
+      activeSlot = starterSlot || rollStarterSlot();
       myPicked = false; oppPickedReady = false;
       wind = nextWind; resetTurnMove(); phase = "play";
-      statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴 시작!`;
+      statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 선공 ${activeSlot.toUpperCase()} 시작!`;
     }
 
     function finishPickPhase() {
@@ -631,12 +717,13 @@
       clearSettleTimer();
       overlay.classList.remove("show");
       if (postPickAction === "nextRound") { round++; startRound(false); }
-      else if (mode === "practice") applyCycleAdvance(rollWind());
+      else if (mode === "practice") applyCycleAdvance(rollWind(), rollStarterSlot());
       else if (isHost) {
         cycleSeq++;
         const nextWind = rollWind();
-        broadcastToAll({ type: "cycleAdvance", wind: nextWind, cycleSeq });
-        applyCycleAdvance(nextWind);
+        const starterSlot = rollStarterSlot();
+        broadcastToAll({ type: "cycleAdvance", wind: nextWind, cycleSeq, starterSlot });
+        applyCycleAdvance(nextWind, starterSlot);
       }
     }
 
@@ -685,11 +772,11 @@
         return;
       }
       activeSlot = activeSlot === "p1" ? "p2" : "p1"; resetTurnMove(); phase = "play";
-      if (mode === "practice") statusEl.textContent = `훈련장 (${currentTerrainPreset.name}): 2번째 샷`;
+      if (mode === "practice") statusEl.textContent = `훈련장 (${currentTerrainPreset.name}): 2번째 샷 (${activeSlot.toUpperCase()})`;
       else {
         const w = rollWind();
         broadcastToAll({ type: "turn", activeSlot, shotsInCycle, wind: w, cycleSeq });
-        statusEl.textContent = activeSlot === "p1" ? "내 턴(P1)!" : "상대 턴(P2)!";
+        statusEl.textContent = isMyTurn() ? `내 턴(${mySlot().toUpperCase()})!` : `상대 턴(${activeSlot.toUpperCase()})!`;
       }
     }
 
@@ -704,8 +791,8 @@
     function applyRemotePos(slot, x, y, aimDeg = null) {
       const p = players[slot];
       if (!p) return;
-      p.x = x;
-      const floorY = findSurfaceY(x, y - p.r);
+      p.x = Math.max(24, Math.min(W - 24, x));
+      const floorY = findSurfaceY(p.x, y - p.r);
       p.y = Math.min(y, floorY - p.r);
       p.vy = 0;
       if (typeof aimDeg === "number") p.aimDeg = aimDeg;
@@ -738,7 +825,6 @@
         if (typeof msg.aimDeg === "number") players.p2.aimDeg = msg.aimDeg;
         const normalizedShots = (msg.shots || []).map((b) => ({ ...b, ownerSlot: "p2", age: 0 }));
         addShots(normalizedShots, "p2", false, players.p2.aimDeg);
-        // P2가 보낸 공격을 방장 화면에 띄우고, 다른 연결(관전자 등) 및 P2 에코 동기화
         broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, null);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
@@ -771,10 +857,10 @@
         applyTerrainPreset(msg.terrainIdx, false);
         players.p1.maxHp = msg.p1MaxHp; players.p1.hp = msg.p1MaxHp; players.p2.maxHp = myStats.maxHp; players.p2.hp = myStats.maxHp;
         placePlayersOnTerrain(); projectiles.length = 0; explosions.length = 0; muzzleFlashes.length = 0; shotTrails.length = 0;
-        shotsInCycle = 0; activeSlot = "p1";
+        shotsInCycle = 0; activeSlot = msg.starterSlot || "p1";
         resetTurnMove(); myPicked = false; oppPickedReady = false; overlay.classList.remove("show"); phase = "play";
         if (mySlot() === "p2" && hostConn?.open) { hostConn.send({ type: "hp", peerId: myPeerId, hp: players.p2.hp, maxHp: players.p2.maxHp }); bumpNet("tx"); }
-        statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴`;
+        statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 선공 ${activeSlot.toUpperCase()}`;
       } else if (msg.type === "turn") {
         clearP2Fallback(); clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show");
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
@@ -786,7 +872,7 @@
       } else if (msg.type === "cycleAdvance") {
         clearP2Fallback();
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
-        applyCycleAdvance(msg.wind);
+        applyCycleAdvance(msg.wind, msg.starterSlot || null);
       } else if (msg.type === "worldPos") {
         applyRemotePos(msg.slot, msg.x, msg.y, msg.aimDeg);
       } else if (msg.type === "worldHp") {
@@ -984,7 +1070,7 @@
     function update() {
       if (isMyTurn()) {
         const slot = mySlot() || "p1", p = players[slot];
-        const minX = slot === "p1" ? 24 : W * 0.55, maxX = slot === "p1" ? W * 0.45 : W - 24;
+        const minX = 24, maxX = W - 24;
         let moved = false;
         if (keys["KeyA"] && moveLeft > 0) { const nx = Math.max(minX, p.x - 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; moved = true; }
         if (keys["KeyD"] && moveLeft > 0) { const nx = Math.min(maxX, p.x + 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; moved = true; }
@@ -1112,7 +1198,7 @@
       drawMeter(W - 274, 16, 250, 18, players.p2.hp, players.p2.maxHp, "#f28482", `${mode === "practice" ? "더미" : "P2"} HP ${Math.ceil(players.p2.hp)}/${players.p2.maxHp}`);
 
       ctx.fillStyle = "#ffd166"; ctx.font = "bold 17px system-ui"; ctx.textAlign = "center";
-      ctx.fillText(`R${round} (${scores.p1}:${scores.p2}) · ${currentTerrainPreset.name} · ${shotsInCycle + 1}/2샷 | ${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
+      ctx.fillText(`R${round} (${scores.p1}:${scores.p2}) · ${currentTerrainPreset.name} · 턴:${activeSlot.toUpperCase()} (${shotsInCycle + 1}/2) | ${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
 
       const pBarW = 340, pBarH = 18, pBarX = (W - pBarW) / 2, pBarY = H - 32, pRatio = (power - 25) / 75;
       ctx.fillStyle = "rgba(15, 20, 30, 0.85)"; ctx.fillRect(pBarX - 4, pBarY - 4, pBarW + 8, pBarH + 8);
