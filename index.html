@@ -396,9 +396,8 @@
 
     let mode = "pvp";
     let phase = "wait";
-    // 월드 기준 활성 턴: 'p1'(방장/왼쪽) 또는 'p2'(상대 플레이어/오른쪽)
     let activeSlot = "p1";
-    let shotsInCycle = 0; // P1, P2 각 1회씩 끝나면 2 -> 1턴 완료
+    let shotsInCycle = 0;
     let round = 1;
     let scores = { p1: 0, p2: 0 };
     let wind = 0;
@@ -409,7 +408,7 @@
     let oppPickedReady = false;
     let pickDeadline = 0;
     let pickInterval = null;
-    let postPickAction = "cycleComplete"; // cycleComplete | nextRound
+    let postPickAction = "cycleComplete";
 
     let normalSubHoming = 0;
     let normalSubBounce = 0;
@@ -420,7 +419,6 @@
     let power = 65;
     const keys = {};
 
-    // 월드 좌표 통일: p1 = 왼쪽(200), p2 = 오른쪽(W - 200)
     const players = {
       p1: { x: 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#4ea8de" },
       p2: { x: W - 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#f28482" },
@@ -605,10 +603,11 @@
         myStats = defaultStats();
         pickedCounts = {};
         renderSkills();
+        terrainIndex = 0;
       }
       const nextPreset = (typeof presetIdx === "number")
         ? presetIdx
-        : Math.floor(Math.random() * TERRAIN_PRESETS.length);
+        : (isNewMatch ? 0 : (terrainIndex + 1) % TERRAIN_PRESETS.length);
       applyTerrainPreset(nextPreset, false);
       if (isHost || mode === "practice") {
         players.p1.maxHp = myStats.maxHp;
@@ -630,7 +629,7 @@
 
       if (mode === "practice") {
         rollWind();
-        statusEl.textContent = `훈련장 (${currentTerrainPreset.name}) · 2발 후 스킬/맵 교체`;
+        statusEl.textContent = `훈련장 (${currentTerrainPreset.name}) · 2발 후 스킬 선택`;
       } else if (isHost) {
         const w = rollWind();
         broadcastToAll({
@@ -673,7 +672,7 @@
         return;
       }
 
-      subText.textContent = "7초 안에 1/2/3 선택 (미선택 시 랜덤) · 완료 시 맵 변경";
+      subText.textContent = "7초 안에 1/2/3 선택 (미선택 시 랜덤) · 맵은 라운드마다 변경";
       cardsBox.innerHTML = "";
       currentChoices = rollSkillChoices(3);
       currentChoices.forEach((sk, i) => {
@@ -695,8 +694,7 @@
       }, 100);
     }
 
-    function applyCycleAdvance(nextPresetIdx, nextWind) {
-      applyTerrainPreset(nextPresetIdx, false);
+    function applyCycleAdvance(nextWind) {
       placePlayersOnTerrain();
       projectiles.length = 0;
       explosions.length = 0;
@@ -715,13 +713,11 @@
         round++;
         startRound(false);
       } else if (mode === "practice") {
-        const nextPreset = (terrainIndex + 1) % TERRAIN_PRESETS.length;
-        applyCycleAdvance(nextPreset, rollWind());
+        applyCycleAdvance(rollWind());
       } else if (isHost) {
-        const nextPreset = (terrainIndex + 1) % TERRAIN_PRESETS.length;
         const nextWind = rollWind();
-        broadcastToAll({ type: "cycleAdvance", terrainIdx: nextPreset, wind: nextWind });
-        applyCycleAdvance(nextPreset, nextWind);
+        broadcastToAll({ type: "cycleAdvance", wind: nextWind });
+        applyCycleAdvance(nextWind);
       }
     }
 
@@ -755,7 +751,7 @@
           finishPickPhase();
         }
       } else {
-        subText.textContent = "방장이 다음 맵을 여는 중...";
+        subText.textContent = "방장이 다음 턴을 여는 중...";
         hostConn?.open && hostConn.send({ type: "pickedReady", peerId: myPeerId });
       }
     }
@@ -889,7 +885,7 @@
       } else if (msg.type === "openTurnPick") {
         openTurnSkillPick(msg.action || "cycleComplete");
       } else if (msg.type === "cycleAdvance") {
-        applyCycleAdvance(msg.terrainIdx, msg.wind);
+        applyCycleAdvance(msg.wind);
       } else if (msg.type === "worldPos") {
         if (players[msg.slot]) {
           players[msg.slot].x = msg.x;
