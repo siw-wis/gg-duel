@@ -3,12 +3,169 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2인 온라인 대전</title>
+  <title>2인 온라인 포트리스 - 턴제 스킬 & 관전 로비</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0; display: grid; place-items: center; min-height: 100vh; gap: 12px; }
-    .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-    canvas { background: #1b1f2a; border: 1px solid #333; border-radius: 8px; }
-    input, button { padding: 8px 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; cursor: pointer; }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #0d1017; color: #eee;
+      font-family: system-ui, sans-serif;
+    }
+    body {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: space-between;
+      padding: 8px 12px; gap: 6px;
+    }
+    .bar {
+      display: flex; gap: 6px; flex-wrap: wrap;
+      align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .wrap {
+      position: relative; flex: 1; width: 100%; min-height: 0;
+      display: flex; align-items: center; justify-content: center;
+      gap: 10px;
+    }
+    .side-panel {
+      width: 184px;
+      height: 100%;
+      max-height: 820px;
+      background: #121724;
+      border: 1px solid #2c364d;
+      border-radius: 10px;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+      overflow-y: auto;
+    }
+    .side-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: #ffd166;
+      border-bottom: 1px solid #283247;
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .side-empty {
+      font-size: 12px;
+      color: #7f8ca8;
+      line-height: 1.45;
+    }
+    .skill-item, .peer-card {
+      background: #1a2234;
+      border: 1px solid #33415e;
+      border-radius: 8px;
+      padding: 7px 9px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .skill-item-top, .peer-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #e6eefc;
+    }
+    .skill-stack {
+      color: #ffd166;
+      font-size: 11px;
+      background: #2f2a19;
+      border: 1px solid #6e5b22;
+      border-radius: 999px;
+      padding: 1px 6px;
+    }
+    .role-badge {
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid #48587a;
+      color: #cfe0ff;
+    }
+    .role-badge.player { border-color: #4ea8de; color: #7cc4fa; background: #13283b; }
+    .role-badge.spec { border-color: #94a3b8; color: #cbd5e1; background: #1e2533; }
+    .peer-actions {
+      display: flex;
+      gap: 4px;
+      margin-top: 2px;
+    }
+    .peer-actions button {
+      flex: 1;
+      padding: 3px 6px;
+      font-size: 11px;
+    }
+    .skill-desc {
+      font-size: 11px;
+      color: #9fb0cf;
+      line-height: 1.35;
+    }
+    .canvas-box {
+      position: relative;
+      flex: 1;
+      height: 100%;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas {
+      background: #141926; border: 2px solid #2e3648;
+      border-radius: 10px; display: block;
+      max-width: 100%; max-height: 100%; width: auto; height: auto;
+    }
+    input, button {
+      padding: 6px 10px; border-radius: 6px;
+      border: 1px solid #3c4559; background: #1e2433;
+      color: #fff; cursor: pointer; font-size: 13px;
+    }
+    button:hover:not(:disabled) { background: #2c354a; }
+    button.active { border-color: #ffd166; background: #332c1b; color: #ffd166; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .overlay {
+      position: absolute; inset: 0; display: none; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+      background: rgba(10, 12, 18, 0.88); border-radius: 10px;
+      padding: 20px; text-align: center;
+    }
+    .overlay.show { display: flex; }
+    .overlay h2 { margin: 0; font-size: 30px; }
+    .timer-pill {
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #281f14;
+      border: 1px solid #ffd166;
+      color: #ffd166;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .cards { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+    .card {
+      width: 200px; background: #1e2536; border: 2px solid #3d4b6a;
+      border-radius: 10px; padding: 16px 14px; cursor: pointer;
+    }
+    .card h3 { margin: 0 0 8px; color: #ffd166; font-size: 17px; }
+    .card p { margin: 0; font-size: 13px; color: #cdd6ea; line-height: 1.4; }
+    .key-badge {
+      display: inline-block; margin-bottom: 6px; padding: 2px 8px;
+      border-radius: 6px; background: #2f3b56; color: #ffd166;
+      font-size: 12px; font-weight: bold;
+    }
+    .sub { font-size: 12px; color: #9aa7c7; }
+    .weapon-bar {
+      display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+      align-items: center; flex-shrink: 0;
+    }
+    .wbtn {
+      padding: 5px 12px; border-radius: 8px; font-size: 13px;
+      border: 1px solid #3b4764; background: #1a2130; color: #dce4f5;
+    }
+    .wbtn.selected { border-color: #ffd166; background: #332c1b; color: #ffd166; font-weight: bold; }
+    .wbtn.on { border-color: #7ef9ff; background: #162b36; color: #7ef9ff; font-weight: bold; }
+    .wbtn:disabled { opacity: 0.45; cursor: not-allowed; }
   </style>
 </head>
 <body>
@@ -16,9 +173,41 @@
     <button id="hostBtn" type="button">방 만들기</button>
     <input id="roomInput" placeholder="친구 방 코드 입력" />
     <button id="joinBtn" type="button">참가</button>
-    <span id="status">대기 중</span>
+    <button id="copyBtn" type="button">코드 복사</button>
+    <button id="startMatchBtn" type="button" disabled>라운드 시작</button>
+    <button id="practiceBtn" type="button">훈련장</button>
+    <button id="pickTestBtn" type="button">스킬 뽑기</button>
+    <span id="status" class="sub">대기 중</span>
   </div>
-  <canvas id="canvas" width="800" height="420"></canvas>
+
+  <div class="wrap">
+    <aside class="side-panel">
+      <div class="side-title"><span>내 스킬 목록</span></div>
+      <div id="mySkills" class="side-empty">아직 선택한 스킬이 없습니다.</div>
+    </aside>
+
+    <div class="canvas-box">
+      <canvas id="canvas" width="1560" height="820"></canvas>
+      <div id="overlay" class="overlay">
+        <h2 id="resultText">턴 종료 스킬 선택</h2>
+        <div id="pickTimer" class="timer-pill">7.0초</div>
+        <div id="subText" class="sub">키보드 1 / 2 / 3 으로 스킬을 선택하세요</div>
+        <div id="cardsBox" class="cards"></div>
+      </div>
+    </div>
+
+    <aside class="side-panel">
+      <div class="side-title"><span>방 참가자</span><span id="roleTag" class="role-badge">대기</span></div>
+      <div id="rosterList" class="side-empty">방에 연결되면 참가자가 표시됩니다.</div>
+    </aside>
+  </div>
+
+  <div class="weapon-bar">
+    <button class="wbtn selected" type="button">일반탄</button>
+    <button id="subHomingBtn" class="wbtn" type="button">파편 유도: OFF</button>
+    <button id="subBounceBtn" class="wbtn" type="button">파편 바운스: OFF</button>
+    <span id="hudInfo" class="sub">A/D 이동 · ↑/↓ 각도 · ←/→ 회전 · Q/E 파워 · Space 발사</span>
+  </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script>
@@ -27,126 +216,1137 @@
     const statusEl = document.getElementById("status");
     const hostBtn = document.getElementById("hostBtn");
     const joinBtn = document.getElementById("joinBtn");
+    const copyBtn = document.getElementById("copyBtn");
+    const startMatchBtn = document.getElementById("startMatchBtn");
+    const practiceBtn = document.getElementById("practiceBtn");
+    const pickTestBtn = document.getElementById("pickTestBtn");
+    const subHomingBtn = document.getElementById("subHomingBtn");
+    const subBounceBtn = document.getElementById("subBounceBtn");
     const roomInput = document.getElementById("roomInput");
+    const overlay = document.getElementById("overlay");
+    const resultText = document.getElementById("resultText");
+    const pickTimerEl = document.getElementById("pickTimer");
+    const subText = document.getElementById("subText");
+    const cardsBox = document.getElementById("cardsBox");
+    const mySkillsEl = document.getElementById("mySkills");
+    const rosterListEl = document.getElementById("rosterList");
+    const roleTagEl = document.getElementById("roleTag");
 
-    let peer, conn;
+    const W = canvas.width;
+    const H = canvas.height;
+    const GROUND_Y = H - 85;
+    const GRAVITY = 0.28;
+    const BASE_MOVE = 220;
+    const PLAYER_R = 11;
+    const PICK_DURATION_MS = 7000;
+
+    const terrainCanvas = document.createElement("canvas");
+    terrainCanvas.width = W;
+    terrainCanvas.height = H;
+    const tCtx = terrainCanvas.getContext("2d");
+    let terrainPixels = null;
+    let terrainDirty = false;
+
+    const TERRAIN_PRESETS = [
+      {
+        id: "hill",
+        name: "중앙 언덕",
+        fn: (x) => GROUND_Y - Math.exp(-Math.pow((x - W / 2) / 240, 2)) * 180,
+      },
+      {
+        id: "winding",
+        name: "구불구불 계곡",
+        fn: (x) =>
+          GROUND_Y -
+          75 -
+          Math.sin(x * 0.011) * 95 -
+          Math.cos(x * 0.025) * 35,
+      },
+      {
+        id: "cliffs",
+        name: "양쪽 절벽",
+        fn: (x) => {
+          const leftCliff = x < W * 0.26 ? -185 : 0;
+          const rightCliff = x > W * 0.74 ? -185 : 0;
+          const midDip = Math.exp(-Math.pow((x - W / 2) / 180, 2)) * 65;
+          return GROUND_Y - 30 + leftCliff + rightCliff + midDip;
+        },
+      },
+      {
+        id: "steps",
+        name: "계단형 요새",
+        fn: (x) => {
+          const step = Math.floor(x / 195);
+          const heights = [-40, -135, -220, -270, -210, -140, -70, -160];
+          return GROUND_Y + (heights[step % heights.length] || -80);
+        },
+      },
+    ];
+    let currentTerrainPreset = TERRAIN_PRESETS[0];
+
+    function resetTerrain(presetIndex = null) {
+      if (typeof presetIndex === "number" && TERRAIN_PRESETS[presetIndex]) {
+        currentTerrainPreset = TERRAIN_PRESETS[presetIndex];
+      } else {
+        currentTerrainPreset = TERRAIN_PRESETS[Math.floor(Math.random() * TERRAIN_PRESETS.length)];
+      }
+      tCtx.globalCompositeOperation = "source-over";
+      tCtx.clearRect(0, 0, W, H);
+      tCtx.fillStyle = "#253046";
+      tCtx.beginPath();
+      tCtx.moveTo(0, H);
+      for (let x = 0; x <= W; x += 6) {
+        tCtx.lineTo(x, Math.max(150, Math.min(H - 25, currentTerrainPreset.fn(x))));
+      }
+      tCtx.lineTo(W, H);
+      tCtx.closePath();
+      tCtx.fill();
+      tCtx.strokeStyle = "#4f6287";
+      tCtx.lineWidth = 2;
+      tCtx.stroke();
+      syncTerrainPixels();
+      terrainDirty = false;
+    }
+
+    function syncTerrainPixels() {
+      terrainPixels = tCtx.getImageData(0, 0, W, H).data;
+    }
+
+    function isSolidAt(x, y) {
+      const ix = Math.round(x);
+      const iy = Math.round(y);
+      if (ix < 0 || ix >= W) return false;
+      if (iy >= H) return true;
+      if (iy < 0) return false;
+      return terrainPixels[(iy * W + ix) * 4 + 3] > 80;
+    }
+
+    function findSurfaceY(x, startY) {
+      const ix = Math.max(0, Math.min(W - 1, Math.round(x)));
+      let y = Math.max(0, Math.min(H - 1, Math.round(startY)));
+      while (y < H && !isSolidAt(ix, y)) y++;
+      return y;
+    }
+
+    function carveTerrain(x, y, radius, deferSync = false) {
+      tCtx.save();
+      tCtx.globalCompositeOperation = "destination-out";
+      tCtx.beginPath();
+      tCtx.arc(x, y, radius, 0, Math.PI * 2);
+      tCtx.fill();
+      tCtx.restore();
+      if (deferSync) {
+        terrainDirty = true;
+      } else {
+        syncTerrainPixels();
+        terrainDirty = false;
+      }
+    }
+
+    function escapeTerrainUp(b, step = 12) {
+      let y = b.y;
+      for (let i = 0; i < step; i++) {
+        if (!isSolidAt(b.x, y)) {
+          b.y = y - 1;
+          return true;
+        }
+        y -= 1.2;
+      }
+      return false;
+    }
+
+    const SKILL_POOL = [
+      { id: "homing", name: "유도 탄두", weight: 0.3, desc: "될락말락하게 궤도가 살짝 휘는 유도", apply: (s) => s.homingStacks += 1 },
+      { id: "pierce", name: "지형 관통", weight: 1, desc: "포탄·파편이 땅을 1회 뚫음", apply: (s) => s.pierce += 1 },
+      { id: "bounce", name: "지형 도탄", weight: 1, desc: "포탄·파편이 땅에서 튀어오름", apply: (s) => s.bounce += 1 },
+      { id: "cluster", name: "클러스터 탄", weight: 1, desc: "폭발 시 자잘한 파편 확산", apply: (s) => s.cluster += 1 },
+      { id: "dmg", name: "화력 강화", weight: 1, desc: "모든 포탄 데미지 +10", apply: (s) => s.dmgBonus += 10 },
+      { id: "blast", name: "광역 폭발", weight: 1, desc: "폭발 반경 +20", apply: (s) => s.blastBonus += 20 },
+      { id: "hp", name: "장갑 강화", weight: 1, desc: "최대 HP +35", apply: (s) => s.maxHp += 35 },
+      { id: "move", name: "기동성 업", weight: 1, desc: "턴당 이동량 +65", apply: (s) => s.moveBonus += 65 },
+      { id: "wind", name: "무풍 탄두", weight: 1, desc: "바람 영향 40% 감소", apply: (s) => s.windResist *= 0.6 },
+      { id: "extra", name: "분열 탄환", weight: 1, desc: "발사 시 +1발 추가", apply: (s) => s.extraShots += 1 },
+    ];
+
+    function rollSkillChoices(count = 3) {
+      const pool = [...SKILL_POOL];
+      const picks = [];
+      while (picks.length < count && pool.length > 0) {
+        const total = pool.reduce((sum, sk) => sum + (sk.weight || 1), 0);
+        let r = Math.random() * total;
+        let idx = 0;
+        for (let i = 0; i < pool.length; i++) {
+          r -= (pool[i].weight || 1);
+          if (r <= 0) { idx = i; break; }
+        }
+        picks.push(pool[idx]);
+        pool.splice(idx, 1);
+      }
+      return picks;
+    }
+
+    function defaultStats() {
+      return {
+        maxHp: 100, dmgBonus: 0, blastBonus: 0, moveBonus: 0,
+        windResist: 1, extraShots: 0, homingStacks: 0,
+        pierce: 0, bounce: 0, cluster: 0,
+      };
+    }
+
+    let peer = null;
+    let myPeerId = null;
+    let isHost = false;
+    let hostConn = null;
+    const clientConns = new Map();
+    let roster = [];
+    let activeOpponentPeerId = null;
+
+    let mode = "pvp";
+    let phase = "wait";
+    let myTurn = false;
+    let round = 1;
+    let scores = { me: 0, opp: 0 };
+    let wind = 0;
+    let myStats = defaultStats();
+    let pickedCounts = {};
+    let currentChoices = [];
+    let myPicked = false;
+    let oppPickedReady = false;
+    let pickDeadline = 0;
+    let pickInterval = null;
+    let postPickAction = "nextTurn"; // nextTurn | nextRound
+
+    let normalSubHoming = 0;
+    let normalSubBounce = 0;
+
+    let moveMax = BASE_MOVE;
+    let moveLeft = BASE_MOVE;
+    let angleDeg = 45;
+    let power = 65;
     const keys = {};
 
     const players = {
-      me: { x: 140, y: 210, hp: 100, color: "#4ea8de" },
-      opp: { x: 660, y: 210, hp: 100, color: "#f28482" },
+      me: { x: 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#4ea8de" },
+      opp: { x: W - 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#f28482" },
     };
-    const bullets = [];
+    const projectiles = [];
+    const explosions = [];
 
-    function setupConn(c) {
-      conn = c;
-      conn.on("open", () => {
-        statusEl.textContent = "연결됨! WASD 이동, Space 발사";
-      });
-      conn.on("data", (msg) => {
-        if (msg.type === "pos") {
-          players.opp.x = canvas.width - msg.x;
-          players.opp.y = msg.y;
-        } else if (msg.type === "shoot") {
-          bullets.push({ x: canvas.width - msg.x, y: msg.y, vx: -msg.vx, owner: "opp" });
-        } else if (msg.type === "hit") {
-          players.me.hp = Math.max(0, players.me.hp - 10);
-        }
-      });
-      conn.on("error", (err) => {
-        statusEl.textContent = `연결 오류: ${err.type || err}`;
+    function myRole() {
+      if (mode === "practice") return "player";
+      const meEntry = roster.find((r) => r.peerId === myPeerId);
+      if (meEntry) return meEntry.role;
+      return isHost ? "player" : "spectator";
+    }
+
+    function updateNormalSubButtons() {
+      const canAct = myRole() === "player";
+      subHomingBtn.disabled = !canAct;
+      subBounceBtn.disabled = !canAct;
+      subHomingBtn.classList.toggle("on", normalSubHoming > 0);
+      subBounceBtn.classList.toggle("on", normalSubBounce > 0);
+      subHomingBtn.textContent = normalSubHoming > 0 ? `파편 유도: ON (x${normalSubHoming})` : "파편 유도: OFF";
+      subBounceBtn.textContent = normalSubBounce > 0 ? `파편 바운스: ON (x${normalSubBounce})` : "파편 바운스: OFF";
+    }
+
+    subHomingBtn.onclick = () => {
+      normalSubHoming = normalSubHoming >= 3 ? 0 : normalSubHoming + 1;
+      updateNormalSubButtons();
+    };
+    subBounceBtn.onclick = () => {
+      normalSubBounce = normalSubBounce >= 2 ? 0 : normalSubBounce + 1;
+      updateNormalSubButtons();
+    };
+
+    function updateRoleUI() {
+      const role = myRole();
+      roleTagEl.textContent = isHost ? "방장" : (role === "player" ? "플레이어" : "관전");
+      roleTagEl.className = `role-badge ${role === "player" ? "player" : "spec"}`;
+      startMatchBtn.disabled = !isHost || mode === "practice";
+
+      if (roster.length === 0) {
+        rosterListEl.className = "side-empty";
+        rosterListEl.textContent = "방에 연결되면 참가자가 표시됩니다.";
+        return;
+      }
+      rosterListEl.className = "";
+      rosterListEl.innerHTML = roster.map((entry) => {
+        const badgeClass = entry.role === "player" ? "player" : "spec";
+        const label = entry.isHost ? `${entry.name} (방장)` : entry.name;
+        const canControl = isHost && !entry.isHost;
+        return `
+          <div class="peer-card">
+            <div class="peer-top">
+              <span>${label}</span>
+              <span class="role-badge ${badgeClass}">${entry.role === "player" ? "플레이어" : "관전"}</span>
+            </div>
+            ${canControl ? `
+              <div class="peer-actions">
+                <button type="button" data-pid="${entry.peerId}" data-role="player" ${entry.role === "player" ? "class='active'" : ""}>플레이어</button>
+                <button type="button" data-pid="${entry.peerId}" data-role="spectator" ${entry.role === "spectator" ? "class='active'" : ""}>관전</button>
+              </div>
+            ` : ""}
+          </div>
+        `;
+      }).join("");
+
+      rosterListEl.querySelectorAll("button[data-pid]").forEach((btn) => {
+        btn.onclick = () => setPeerRole(btn.dataset.pid, btn.dataset.role);
       });
     }
 
+    function broadcastToAll(msg, excludePeerId = null) {
+      if (!isHost) return;
+      for (const [pid, c] of clientConns.entries()) {
+        if (pid === excludePeerId) continue;
+        if (c.open) c.send(msg);
+      }
+    }
+
+    function syncRoster() {
+      if (!isHost) return;
+      const opp = roster.find((r) => !r.isHost && r.role === "player");
+      activeOpponentPeerId = opp ? opp.peerId : null;
+      broadcastToAll({ type: "roster", roster, activeOpponentPeerId });
+      updateRoleUI();
+      updateNormalSubButtons();
+    }
+
+    function setPeerRole(targetPeerId, role) {
+      if (!isHost) return;
+      if (role === "player") {
+        for (const r of roster) {
+          if (!r.isHost) r.role = (r.peerId === targetPeerId) ? "player" : "spectator";
+        }
+      } else {
+        const entry = roster.find((r) => r.peerId === targetPeerId);
+        if (entry && !entry.isHost) entry.role = "spectator";
+      }
+      syncRoster();
+      statusEl.textContent = "참가자 역할 변경됨. [라운드 시작]으로 적용하세요.";
+    }
+
+    function renderSkills() {
+      const entries = Object.entries(pickedCounts);
+      if (entries.length === 0) {
+        mySkillsEl.className = "side-empty";
+        mySkillsEl.textContent = "아직 선택한 스킬이 없습니다.";
+        return;
+      }
+      mySkillsEl.className = "";
+      mySkillsEl.innerHTML = entries
+        .map(([id, cnt]) => {
+          const sk = SKILL_POOL.find((item) => item.id === id);
+          if (!sk) return "";
+          return `
+            <div class="skill-item">
+              <div class="skill-item-top">
+                <span>${sk.name}</span>
+                <span class="skill-stack">x${cnt}</span>
+              </div>
+              <div class="skill-desc">${sk.desc}</div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function rollWind() {
+      wind = Math.random() * 0.14 - 0.07;
+      return wind;
+    }
+
+    function resetTurnMove() {
+      moveMax = BASE_MOVE + myStats.moveBonus;
+      moveLeft = moveMax;
+    }
+
+    function normalizeAngle(deg) {
+      return ((deg % 360) + 360) % 360;
+    }
+
+    function normalizeRad(rad) {
+      while (rad > Math.PI) rad -= Math.PI * 2;
+      while (rad < -Math.PI) rad += Math.PI * 2;
+      return rad;
+    }
+
+    function clearPickTimer() {
+      if (pickInterval) {
+        clearInterval(pickInterval);
+        pickInterval = null;
+      }
+    }
+
+    function startRound(isNewMatch = false) {
+      clearPickTimer();
+      if (isNewMatch) {
+        round = 1;
+        scores = { me: 0, opp: 0 };
+        myStats = defaultStats();
+        pickedCounts = {};
+        renderSkills();
+      }
+      const presetIdx = Math.floor(Math.random() * TERRAIN_PRESETS.length);
+      resetTerrain(presetIdx);
+      players.me.x = 200;
+      players.opp.x = W - 200;
+      players.me.vy = 0;
+      players.opp.vy = 0;
+      players.me.maxHp = myStats.maxHp;
+      players.me.hp = myStats.maxHp;
+      players.opp.maxHp = 100;
+      players.opp.hp = 100;
+      players.me.y = findSurfaceY(players.me.x, 0) - players.me.r;
+      players.opp.y = findSurfaceY(players.opp.x, 0) - players.opp.r;
+      angleDeg = 45;
+      projectiles.length = 0;
+      explosions.length = 0;
+      resetTurnMove();
+      myPicked = false;
+      oppPickedReady = false;
+      overlay.classList.remove("show");
+      phase = "play";
+
+      if (mode === "practice") {
+        myTurn = true;
+        rollWind();
+        statusEl.textContent = `훈련장 (${currentTerrainPreset.name})`;
+      } else if (isHost) {
+        myTurn = true;
+        const w = rollWind();
+        broadcastToAll({
+          type: "roundStart",
+          round,
+          scores,
+          wind: w,
+          terrainIdx: presetIdx,
+          hostMaxHp: players.me.maxHp,
+          activeOpponentPeerId,
+        });
+        statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 내 턴!`;
+      } else {
+        myTurn = false;
+        statusEl.textContent = myRole() === "player"
+          ? `R${round} [${currentTerrainPreset.name}] 상대 턴 대기 중...`
+          : `R${round} [${currentTerrainPreset.name}] 관전 중...`;
+      }
+      updateRoleUI();
+      updateNormalSubButtons();
+    }
+
+    function applyNextTurnState(nextMyTurnForHost, nextWind) {
+      wind = nextWind;
+      resetTurnMove();
+      phase = "play";
+      if (mode === "practice") {
+        myTurn = true;
+        statusEl.textContent = `훈련장 (${currentTerrainPreset.name}): 다음 턴!`;
+      } else if (isHost) {
+        myTurn = nextMyTurnForHost;
+        statusEl.textContent = myTurn ? "내 턴! 조준 후 Space 발사" : "상대 턴...";
+      } else {
+        myTurn = (myRole() === "player") ? !nextMyTurnForHost : false;
+        statusEl.textContent = myTurn ? "내 턴! 조준 후 Space 발사" : (myRole() === "player" ? "방장 턴..." : "관전 중...");
+      }
+    }
+
+    function openTurnSkillPick(action = "nextTurn", winnerSide = null) {
+      clearPickTimer();
+      postPickAction = action;
+      phase = "pick";
+      myPicked = false;
+      oppPickedReady = false;
+      pickDeadline = performance.now() + PICK_DURATION_MS;
+      overlay.classList.add("show");
+
+      if (action === "nextRound") {
+        resultText.textContent = winnerSide === "me" ? `Round ${round} 승리!` : `Round ${round} 패배...`;
+      } else {
+        resultText.textContent = "턴 종료 · 스킬 선택";
+      }
+
+      const role = myRole();
+      if (role !== "player" && mode !== "practice") {
+        subText.textContent = "관전 중입니다. 플레이어들의 선택을 기다리는 중...";
+        cardsBox.innerHTML = "";
+        pickTimerEl.textContent = "7.0초";
+        return;
+      }
+
+      subText.textContent = "7초 안에 키보드 1 / 2 / 3 또는 클릭으로 선택 (미선택 시 랜덤)";
+      cardsBox.innerHTML = "";
+      currentChoices = rollSkillChoices(3);
+      currentChoices.forEach((sk, i) => {
+        const div = document.createElement("div");
+        div.className = "card";
+        const cur = pickedCounts[sk.id] || 0;
+        div.innerHTML = `<div class="key-badge">키 ${i + 1}${cur ? ` · 현재 x${cur}` : ""}</div><h3>${sk.name}</h3><p>${sk.desc}</p>`;
+        div.onclick = () => pickSkill(i);
+        cardsBox.appendChild(div);
+      });
+
+      pickInterval = setInterval(() => {
+        const leftMs = Math.max(0, pickDeadline - performance.now());
+        pickTimerEl.textContent = `${(leftMs / 1000).toFixed(1)}초`;
+        if (leftMs <= 0 && !myPicked) {
+          const randIdx = Math.floor(Math.random() * currentChoices.length);
+          pickSkill(randIdx);
+        }
+      }, 100);
+    }
+
+    function finishPickPhase() {
+      clearPickTimer();
+      overlay.classList.remove("show");
+      if (postPickAction === "nextRound") {
+        round++;
+        startRound(false);
+      } else if (mode === "practice") {
+        applyNextTurnState(true, rollWind());
+      } else if (isHost) {
+        const nextMyTurn = !myTurn;
+        const w = rollWind();
+        broadcastToAll({ type: "turn", myTurnForHost: nextMyTurn, wind: w });
+        applyNextTurnState(nextMyTurn, w);
+      }
+    }
+
+    function pickSkill(idx) {
+      if (phase !== "pick" || myPicked) return;
+      const sk = currentChoices[idx];
+      if (!sk) return;
+      clearPickTimer();
+      sk.apply(myStats);
+      pickedCounts[sk.id] = (pickedCounts[sk.id] || 0) + 1;
+      renderSkills();
+      myPicked = true;
+      cardsBox.innerHTML = "";
+      pickTimerEl.textContent = "선택 완료";
+
+      if (mode === "practice") {
+        finishPickPhase();
+        return;
+      }
+      if (isHost) {
+        subText.textContent = "상대 선택 대기 중...";
+        if (!activeOpponentPeerId || oppPickedReady) {
+          finishPickPhase();
+        }
+      } else {
+        subText.textContent = "상대 선택 대기 중...";
+        hostConn?.open && hostConn.send({ type: "pickedReady", peerId: myPeerId });
+      }
+    }
+
+    function nextTurn() {
+      if (phase !== "flying") return;
+      if (mode === "practice") {
+        openTurnSkillPick("nextTurn");
+      } else if (isHost) {
+        broadcastToAll({ type: "openTurnPick", action: "nextTurn" });
+        openTurnSkillPick("nextTurn");
+      }
+    }
+
+    function sendAction(data) {
+      if (mode !== "pvp") return;
+      if (isHost) {
+        broadcastToAll(data);
+      } else if (hostConn?.open) {
+        hostConn.send({ ...data, peerId: myPeerId });
+      }
+    }
+
+    function handleHostMessage(senderPid, msg) {
+      if (msg.type === "hello") {
+        const existing = roster.find((r) => r.peerId === senderPid);
+        if (!existing) {
+          const hasOppPlayer = roster.some((r) => !r.isHost && r.role === "player");
+          roster.push({
+            peerId: senderPid,
+            name: `참가자 ${roster.length}`,
+            role: hasOppPlayer ? "spectator" : "player",
+            isHost: false,
+          });
+        }
+        syncRoster();
+        return;
+      }
+
+      const sender = roster.find((r) => r.peerId === senderPid);
+      if (!sender || sender.role !== "player") return;
+
+      if (msg.type === "pos") {
+        players.opp.x = W - msg.x;
+        players.opp.y = msg.y;
+        broadcastToAll({ type: "mirrorPos", x: msg.x, y: msg.y }, senderPid);
+      } else if (msg.type === "hp") {
+        players.opp.hp = msg.hp;
+        players.opp.maxHp = msg.maxHp;
+        broadcastToAll({ type: "mirrorHp", hp: msg.hp, maxHp: msg.maxHp }, senderPid);
+      } else if (msg.type === "fire") {
+        phase = "flying";
+        for (const b of msg.shots) {
+          projectiles.push({
+            x: W - b.x, y: b.y, vx: -b.vx, vy: b.vy,
+            r: b.r, dmg: b.dmg, blast: b.blast,
+            windFactor: b.windFactor, owner: "opp",
+            homingStacks: b.homingStacks || 0,
+            subHomingBonus: b.subHomingBonus || 0,
+            pierce: b.pierce || 0,
+            bounce: b.bounce || 0,
+            subBounceBonus: b.subBounceBonus || 0,
+            cluster: b.cluster || 0,
+            isSub: !!b.isSub, age: 0,
+          });
+        }
+        broadcastToAll({ type: "mirrorFire", shots: msg.shots }, senderPid);
+      } else if (msg.type === "hit") {
+        if (phase === "pick") return;
+        if (msg.target === "opp") {
+          players.me.hp = Math.max(0, players.me.hp - msg.dmg);
+          broadcastToAll({ type: "hostHp", hp: players.me.hp, maxHp: players.me.maxHp });
+          if (players.me.hp <= 0) {
+            scores.opp++;
+            broadcastToAll({ type: "roundEndPick", winnerSide: "opp", scores });
+            openTurnSkillPick("nextRound", "opp");
+          }
+        }
+      } else if (msg.type === "pickedReady") {
+        oppPickedReady = true;
+        if (myPicked) {
+          finishPickPhase();
+        }
+      }
+    }
+
+    function handleClientMessage(msg) {
+      if (msg.type === "roster") {
+        roster = msg.roster || [];
+        activeOpponentPeerId = msg.activeOpponentPeerId || null;
+        updateRoleUI();
+        updateNormalSubButtons();
+      } else if (msg.type === "roundStart") {
+        clearPickTimer();
+        mode = "pvp";
+        round = msg.round;
+        scores = {
+          me: myRole() === "player" ? msg.scores.opp : msg.scores.me,
+          opp: myRole() === "player" ? msg.scores.me : msg.scores.opp,
+        };
+        wind = msg.wind;
+        resetTerrain(msg.terrainIdx);
+        players.me.x = 200;
+        players.opp.x = W - 200;
+        players.me.maxHp = myStats.maxHp;
+        players.me.hp = myStats.maxHp;
+        players.opp.maxHp = msg.hostMaxHp;
+        players.opp.hp = msg.hostMaxHp;
+        players.me.y = findSurfaceY(players.me.x, 0) - players.me.r;
+        players.opp.y = findSurfaceY(players.opp.x, 0) - players.opp.r;
+        projectiles.length = 0;
+        explosions.length = 0;
+        resetTurnMove();
+        myPicked = false;
+        overlay.classList.remove("show");
+        phase = "play";
+        myTurn = false;
+        if (myRole() === "player") {
+          hostConn?.open && hostConn.send({ type: "hp", peerId: myPeerId, hp: players.me.hp, maxHp: players.me.maxHp });
+          statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 방장 턴 대기 중...`;
+        } else {
+          statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 관전 중`;
+        }
+      } else if (msg.type === "openTurnPick") {
+        openTurnSkillPick(msg.action || "nextTurn");
+      } else if (msg.type === "turn") {
+        clearPickTimer();
+        overlay.classList.remove("show");
+        applyNextTurnState(msg.myTurnForHost, msg.wind);
+      } else if (msg.type === "mirrorPos") {
+        if (myRole() === "player") {
+          players.opp.x = W - msg.x;
+          players.opp.y = msg.y;
+        } else {
+          players.opp.x = msg.x;
+          players.opp.y = msg.y;
+        }
+      } else if (msg.type === "hostHp") {
+        if (myRole() === "player") {
+          players.opp.hp = msg.hp;
+          players.opp.maxHp = msg.maxHp;
+        } else {
+          players.me.hp = msg.hp;
+          players.me.maxHp = msg.maxHp;
+        }
+      } else if (msg.type === "mirrorHp") {
+        if (myRole() === "player") {
+          players.me.hp = msg.hp;
+          players.me.maxHp = msg.maxHp;
+        } else {
+          players.opp.hp = msg.hp;
+          players.opp.maxHp = msg.maxHp;
+        }
+      } else if (msg.type === "mirrorFire") {
+        phase = "flying";
+        const flip = myRole() === "player";
+        for (const b of msg.shots) {
+          projectiles.push({
+            x: flip ? W - b.x : b.x,
+            y: b.y,
+            vx: flip ? -b.vx : b.vx,
+            vy: b.vy,
+            r: b.r, dmg: b.dmg, blast: b.blast,
+            windFactor: b.windFactor,
+            owner: flip ? "opp" : "me",
+            homingStacks: b.homingStacks || 0,
+            subHomingBonus: b.subHomingBonus || 0,
+            pierce: b.pierce || 0,
+            bounce: b.bounce || 0,
+            subBounceBonus: b.subBounceBonus || 0,
+            cluster: b.cluster || 0,
+            isSub: !!b.isSub, age: 0,
+          });
+        }
+      } else if (msg.type === "roundEndPick") {
+        scores = msg.scores;
+        const winnerSide = msg.winnerSide === "me"
+          ? (myRole() === "player" ? "opp" : "me")
+          : (myRole() === "player" ? "me" : "opp");
+        openTurnSkillPick("nextRound", winnerSide);
+      }
+    }
+
     hostBtn.onclick = () => {
+      isHost = true;
       peer = new Peer();
       peer.on("open", (id) => {
+        myPeerId = id;
         roomInput.value = id;
-        statusEl.textContent = `방 코드: ${id} (친구에게 공유)`;
+        roster = [{ peerId: id, name: "나", role: "player", isHost: true }];
+        startMatchBtn.disabled = false;
+        updateRoleUI();
+        updateNormalSubButtons();
+        statusEl.textContent = "방 생성됨! 친구들에게 코드를 공유하세요.";
       });
-      peer.on("connection", setupConn);
+      peer.on("connection", (c) => {
+        const pid = c.peer;
+        clientConns.set(pid, c);
+        c.on("open", () => syncRoster());
+        c.on("data", (msg) => handleHostMessage(msg.peerId || pid, msg));
+        c.on("close", () => {
+          clientConns.delete(pid);
+          roster = roster.filter((r) => r.peerId !== pid);
+          syncRoster();
+        });
+      });
     };
 
     joinBtn.onclick = () => {
       const code = roomInput.value.trim();
       if (!code) return;
+      isHost = false;
       peer = new Peer();
-      peer.on("open", () => {
-        const c = peer.connect(code);
-        setupConn(c);
+      peer.on("open", (id) => {
+        myPeerId = id;
+        hostConn = peer.connect(code);
+        hostConn.on("open", () => {
+          hostConn.send({ type: "hello", peerId: myPeerId });
+          statusEl.textContent = "방 연결됨! 방장이 역할을 지정하고 라운드를 시작합니다.";
+        });
+        hostConn.on("data", handleClientMessage);
       });
     };
 
+    copyBtn.onclick = async () => {
+      if (!roomInput.value) return;
+      await navigator.clipboard.writeText(roomInput.value);
+      statusEl.textContent = "코드 복사 완료!";
+    };
+
+    startMatchBtn.onclick = () => {
+      if (!isHost) return;
+      mode = "pvp";
+      practiceBtn.classList.remove("active");
+      practiceBtn.textContent = "훈련장";
+      startRound(true);
+    };
+
+    practiceBtn.onclick = () => {
+      if (mode === "practice") {
+        mode = "pvp";
+        practiceBtn.classList.remove("active");
+        practiceBtn.textContent = "훈련장";
+        phase = "wait";
+        clearPickTimer();
+        overlay.classList.remove("show");
+        statusEl.textContent = "대기 중";
+        updateRoleUI();
+        updateNormalSubButtons();
+      } else {
+        mode = "practice";
+        practiceBtn.classList.add("active");
+        practiceBtn.textContent = "대전 복귀";
+        startRound(true);
+      }
+    };
+
+    pickTestBtn.onclick = () => {
+      if (mode !== "practice") {
+        mode = "practice";
+        practiceBtn.classList.add("active");
+        practiceBtn.textContent = "대전 복귀";
+      }
+      openTurnSkillPick("nextTurn");
+    };
+
+    function fireWeapon() {
+      if (myRole() !== "player" || phase !== "play" || !myTurn) return;
+      const rad = (angleDeg * Math.PI) / 180;
+      const speed = (power / 100) * 22;
+      const count = 1 + myStats.extraShots;
+      const dmg = 24 + myStats.dmgBonus;
+      const blast = 48 + myStats.blastBonus;
+      const r = 6;
+
+      const shots = [];
+      for (let i = 0; i < count; i++) {
+        const spread = (i - (count - 1) / 2) * 0.08;
+        const a = rad + spread;
+        const b = {
+          x: players.me.x + Math.cos(a) * 20,
+          y: players.me.y - Math.sin(a) * 20,
+          vx: Math.cos(a) * speed,
+          vy: -Math.sin(a) * speed,
+          r, dmg, blast,
+          windFactor: myStats.windResist,
+          homingStacks: myStats.homingStacks,
+          subHomingBonus: normalSubHoming,
+          pierce: myStats.pierce,
+          bounce: myStats.bounce,
+          subBounceBonus: normalSubBounce,
+          cluster: myStats.cluster,
+          isSub: false,
+          age: 0,
+          owner: "me",
+        };
+        projectiles.push(b);
+        shots.push(b);
+      }
+
+      phase = "flying";
+      sendAction({ type: "fire", shots });
+    }
+
     window.addEventListener("keydown", (e) => {
       if (document.activeElement === roomInput) return;
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
       keys[e.code] = true;
-      if (e.code === "Space" && conn?.open) {
-        e.preventDefault();
-        const vx = 9;
-        bullets.push({ x: players.me.x + 20, y: players.me.y, vx, owner: "me" });
-        conn.send({ type: "shoot", x: players.me.x + 20, y: players.me.y, vx });
+
+      if (phase === "pick") {
+        if (myRole() === "player" || mode === "practice") {
+          if (e.code === "Digit1") pickSkill(0);
+          if (e.code === "Digit2") pickSkill(1);
+          if (e.code === "Digit3") pickSkill(2);
+        }
+        return;
       }
+      if (myRole() !== "player") return;
+      if (e.code === "Space") fireWeapon();
     });
     window.addEventListener("keyup", (e) => (keys[e.code] = false));
 
-    function update() {
-      const speed = 4;
-      if (keys["KeyW"]) players.me.y -= speed;
-      if (keys["KeyS"]) players.me.y += speed;
-      if (keys["KeyA"]) players.me.x -= speed;
-      if (keys["KeyD"]) players.me.x += speed;
-
-      players.me.x = Math.max(30, Math.min(canvas.width / 2 - 20, players.me.x));
-      players.me.y = Math.max(30, Math.min(canvas.height - 30, players.me.y));
-
-      if (conn?.open) {
-        conn.send({ type: "pos", x: players.me.x, y: players.me.y });
+    function spawnCluster(b) {
+      if (b.isSub || b.cluster <= 0) return;
+      const count = 4 + b.cluster * 2;
+      const subShots = [];
+      for (let k = 0; k < count; k++) {
+        const a = -Math.PI * (0.2 + (0.6 * k) / Math.max(1, count - 1));
+        const spd = 4.4 + Math.random() * 2.9;
+        const subBounce = Math.min(3, (b.bounce > 0 ? 1 : 0) + (b.subBounceBonus || 0));
+        const sub = {
+          x: b.x,
+          y: b.y - 6,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          r: 3.8,
+          dmg: Math.max(4, Math.round(b.dmg * 0.35)),
+          blast: Math.max(18, Math.round(b.blast * 0.4)),
+          windFactor: b.windFactor,
+          homingStacks: 0,
+          subHomingBonus: 0,
+          pierce: b.pierce,
+          bounce: subBounce,
+          subBounceBonus: 0,
+          cluster: 0,
+          isSub: true,
+          age: 0,
+          owner: b.owner,
+        };
+        escapeTerrainUp(sub, 12);
+        projectiles.push(sub);
+        if (b.owner === "me") subShots.push(sub);
       }
+      if (b.owner === "me" && subShots.length) sendAction({ type: "fire", shots: subShots });
+    }
 
-      for (let i = bullets.length - 1; i >= 0; i--) {
-        const b = bullets[i];
-        b.x += b.vx;
-        if (b.owner === "me" && Math.hypot(b.x - players.opp.x, b.y - players.opp.y) < 22) {
-          conn?.open && conn.send({ type: "hit" });
-          players.opp.hp = Math.max(0, players.opp.hp - 10);
-          bullets.splice(i, 1);
-          continue;
-        }
-        if (b.x < 0 || b.x > canvas.width) bullets.splice(i, 1);
+    function applyPlayerGravity(p) {
+      p.vy += GRAVITY;
+      p.y += p.vy;
+      const floorY = findSurfaceY(p.x, p.y);
+      if (p.y + p.r >= floorY) {
+        p.y = floorY - p.r;
+        p.vy = 0;
+      }
+      if (p.y > H + 60) {
+        p.hp = 0;
       }
     }
 
-    function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    function explode(b) {
+      carveTerrain(b.x, b.y, b.blast, true);
+      explosions.push({ x: b.x, y: b.y, r: 8, maxR: b.blast, alpha: 1 });
+      spawnCluster(b);
 
-      ctx.strokeStyle = "#333";
-      ctx.setLineDash([6, 6]);
-      ctx.beginPath();
-      ctx.moveTo(canvas.width / 2, 0);
-      ctx.lineTo(canvas.width / 2, canvas.height);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (b.owner === "me" && myRole() === "player") {
+        const oppDist = Math.hypot(players.opp.x - b.x, players.opp.y - b.y);
+        if (oppDist < b.blast + players.opp.r) {
+          const finalDmg = Math.max(5, Math.round(b.dmg * (1 - oppDist / (b.blast + players.opp.r + 35))));
+          players.opp.hp = Math.max(0, players.opp.hp - finalDmg);
+          if (mode === "pvp") {
+            sendAction({ type: "hit", target: "opp", dmg: finalDmg });
+          } else if (players.opp.hp <= 0) {
+            openTurnSkillPick("nextRound", "me");
+          }
+        }
+
+        const meDist = Math.hypot(players.me.x - b.x, players.me.y - b.y);
+        if (meDist < b.blast + players.me.r) {
+          const selfDmg = Math.max(5, Math.round(b.dmg * 0.75 * (1 - meDist / (b.blast + players.me.r + 35))));
+          players.me.hp = Math.max(0, players.me.hp - selfDmg);
+          if (mode === "pvp" && isHost) {
+            broadcastToAll({ type: "hostHp", hp: players.me.hp, maxHp: players.me.maxHp });
+            if (players.me.hp <= 0) {
+              scores.opp++;
+              broadcastToAll({ type: "roundEndPick", winnerSide: "opp", scores });
+              openTurnSkillPick("nextRound", "opp");
+            }
+          } else if (mode === "practice" && players.me.hp <= 0) {
+            openTurnSkillPick("nextRound", "opp");
+          }
+        }
+      }
+    }
+
+    function update() {
+      const canMove = myRole() === "player" && phase === "play" && myTurn;
+      if (canMove) {
+        if (keys["KeyA"] && moveLeft > 0) {
+          const nextX = Math.max(24, players.me.x - 3.4);
+          moveLeft = Math.max(0, moveLeft - Math.abs(nextX - players.me.x));
+          players.me.x = nextX;
+          sendAction({ type: "pos", x: players.me.x, y: players.me.y });
+        }
+        if (keys["KeyD"] && moveLeft > 0) {
+          const nextX = Math.min(W - 24, players.me.x + 3.4);
+          moveLeft = Math.max(0, moveLeft - Math.abs(nextX - players.me.x));
+          players.me.x = nextX;
+          sendAction({ type: "pos", x: players.me.x, y: players.me.y });
+        }
+
+        if (keys["ArrowUp"]) angleDeg = normalizeAngle(angleDeg + 1.4);
+        if (keys["ArrowDown"]) angleDeg = normalizeAngle(angleDeg - 1.4);
+        if (keys["ArrowLeft"]) angleDeg = normalizeAngle(angleDeg + 1.8);
+        if (keys["ArrowRight"]) angleDeg = normalizeAngle(angleDeg - 1.8);
+
+        if (keys["KeyE"]) power = Math.min(100, power + 0.9);
+        if (keys["KeyQ"]) power = Math.max(25, power - 0.9);
+      }
+
+      if (phase !== "wait") {
+        applyPlayerGravity(players.me);
+        applyPlayerGravity(players.opp);
+        if (mode === "pvp" && isHost && phase === "play") {
+          if (players.opp.hp <= 0) {
+            scores.me++;
+            broadcastToAll({ type: "roundEndPick", winnerSide: "me", scores });
+            openTurnSkillPick("nextRound", "me");
+          }
+        }
+      }
+
+      if (projectiles.length > 0) {
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+          const b = projectiles[i];
+          b.age++;
+          const target = b.owner === "me" ? players.opp : players.me;
+
+          b.vx += wind * b.windFactor;
+          b.vy += GRAVITY;
+
+          // 발사 힘(속력) 유지 + '될락말락'한 미세 각도 보정 (파편은 유도 제외)
+          if (!b.isSub && b.homingStacks > 0 && b.age >= 18) {
+            const speed = Math.hypot(b.vx, b.vy);
+            if (speed > 0.01) {
+              const desiredAngle = Math.atan2(target.y - b.y, target.x - b.x);
+              const currentAngle = Math.atan2(b.vy, b.vx);
+              const diff = normalizeRad(desiredAngle - currentAngle);
+              const maxTurn = Math.min(0.016, 0.0025 + b.homingStacks * 0.003);
+              const steer = Math.max(-maxTurn, Math.min(maxTurn, diff));
+              const nextAngle = currentAngle + steer;
+              b.vx = Math.cos(nextAngle) * speed;
+              b.vy = Math.sin(nextAngle) * speed;
+            }
+          }
+
+          b.x += b.vx;
+          b.y += b.vy;
+
+          const hitGround = isSolidAt(b.x, b.y);
+          const out = b.x < -50 || b.x > W + 50 || b.y > H + 50;
+          const hitOpp = Math.hypot(b.x - players.opp.x, b.y - players.opp.y) < players.opp.r + b.r;
+          const hitMe = Math.hypot(b.x - players.me.x, b.y - players.me.y) < players.me.r + b.r;
+
+          if (hitOpp || hitMe) {
+            explode(b);
+            projectiles.splice(i, 1);
+          } else if (hitGround) {
+            if (b.bounce > 0) {
+              b.bounce--;
+              carveTerrain(b.x, b.y, Math.max(8, b.blast * 0.25), true);
+              escapeTerrainUp(b, 12);
+              const bounceScale = b.isSub ? 0.62 : 0.72;
+              b.vy = -Math.max(3.5, Math.abs(b.vy) * bounceScale);
+              b.vx *= b.isSub ? 0.72 : 0.85;
+              if (b.isSub) b.vx += (Math.random() - 0.5) * 1.4;
+              explosions.push({ x: b.x, y: b.y, r: 5, maxR: Math.max(14, b.blast * 0.35), alpha: 0.7 });
+            } else if (b.pierce > 0) {
+              b.pierce--;
+              carveTerrain(b.x, b.y, Math.max(12, b.blast * 0.42), true);
+              b.y += Math.max(6, b.r + 2);
+              b.vy = Math.max(3.5, b.vy * 0.9);
+              explosions.push({ x: b.x, y: b.y, r: 6, maxR: Math.max(18, b.blast * 0.4), alpha: 0.55 });
+            } else {
+              explode(b);
+              projectiles.splice(i, 1);
+            }
+          } else if (out) {
+            projectiles.splice(i, 1);
+          }
+        }
+        if (projectiles.length === 0 && phase === "flying") {
+          setTimeout(nextTurn, 450);
+        }
+      }
+
+      if (terrainDirty) {
+        syncTerrainPixels();
+        terrainDirty = false;
+      }
+
+      for (let i = explosions.length - 1; i >= 0; i--) {
+        const ex = explosions[i];
+        ex.r += (ex.maxR - ex.r) * 0.22;
+        ex.alpha -= 0.04;
+        if (ex.alpha <= 0) explosions.splice(i, 1);
+      }
+    }
+
+    function drawMeter(x, y, w, h, val, maxVal, fillColor, label) {
+      const ratio = Math.max(0, Math.min(1, val / Math.max(1, maxVal)));
+      ctx.fillStyle = "#222938";
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = fillColor;
+      ctx.fillRect(x, y, ratio * w, h);
+      ctx.strokeStyle = "#4d5975";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = "#fff";
+      ctx.font = "bold 12px system-ui";
+      ctx.textAlign = "left";
+      ctx.fillText(label, x + 8, y + h - 4);
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(terrainCanvas, 0, 0);
+
+      if (myRole() === "player" && phase === "play" && myTurn) {
+        const rad = (angleDeg * Math.PI) / 180;
+        const len = 36 + power * 0.65;
+        ctx.strokeStyle = "#ffd166";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(players.me.x, players.me.y);
+        ctx.lineTo(players.me.x + Math.cos(rad) * len, players.me.y - Math.sin(rad) * len);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       for (const p of [players.me, players.opp]) {
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 16, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      for (const b of projectiles) {
+        ctx.fillStyle = (!b.isSub && b.homingStacks > 0) ? "#c084fc" : (b.bounce > 0 ? "#7ef9ff" : (b.isSub ? "#ffe8a3" : (b.owner === "me" ? "#ffd166" : "#ff9b85")));
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fill();
       }
+
+      for (const ex of explosions) {
+        ctx.fillStyle = `rgba(255, 190, 90, ${ex.alpha})`;
+        ctx.beginPath();
+        ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawMeter(24, 16, 250, 18, players.me.hp, players.me.maxHp, "#4ea8de", `나 HP ${Math.ceil(players.me.hp)}/${players.me.maxHp}`);
+      drawMeter(24, 40, 250, 14, moveLeft, moveMax, "#5eead4", `이동 ${Math.round(moveLeft)}/${Math.round(moveMax)}`);
+      drawMeter(W - 274, 16, 250, 18, players.opp.hp, players.opp.maxHp, "#f28482", `${mode === "practice" ? "더미" : "상대"} HP ${Math.ceil(players.opp.hp)}/${players.opp.maxHp}`);
 
       ctx.fillStyle = "#ffd166";
-      for (const b of bullets) {
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.font = "bold 17px system-ui";
+      ctx.textAlign = "center";
+      const windStr = `${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)}`;
+      ctx.fillText(`R${round} (${scores.me}:${scores.opp}) · ${currentTerrainPreset.name} | ${windStr} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
 
+      const pBarW = 340;
+      const pBarH = 18;
+      const pBarX = (W - pBarW) / 2;
+      const pBarY = H - 32;
+      const pRatio = (power - 25) / 75;
+      ctx.fillStyle = "rgba(15, 20, 30, 0.85)";
+      ctx.fillRect(pBarX - 4, pBarY - 4, pBarW + 8, pBarH + 8);
+      ctx.fillStyle = "#222938";
+      ctx.fillRect(pBarX, pBarY, pBarW, pBarH);
+      const grad = ctx.createLinearGradient(pBarX, 0, pBarX + pBarW, 0);
+      grad.addColorStop(0, "#5eead4");
+      grad.addColorStop(0.6, "#ffd166");
+      grad.addColorStop(1, "#ff6b6b");
+      ctx.fillStyle = grad;
+      ctx.fillRect(pBarX, pBarY, Math.max(0, Math.min(1, pRatio)) * pBarW, pBarH);
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(pBarX, pBarY, pBarW, pBarH);
       ctx.fillStyle = "#fff";
-      ctx.font = "14px system-ui";
-      ctx.fillText(`내 HP: ${players.me.hp}`, 20, 26);
-      ctx.fillText(`상대 HP: ${players.opp.hp}`, canvas.width - 110, 26);
+      ctx.font = "bold 12px system-ui";
+      ctx.fillText(`파워 ${Math.round(power)}%  (Q / E)`, W / 2, pBarY + 13);
+      ctx.textAlign = "left";
     }
 
+    resetTerrain(0);
+    renderSkills();
+    updateRoleUI();
+    updateNormalSubButtons();
     (function loop() {
       update();
       draw();
