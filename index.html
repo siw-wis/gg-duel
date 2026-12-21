@@ -246,16 +246,8 @@
     let terrainDirty = false;
 
     const TERRAIN_PRESETS = [
-      {
-        id: "hill",
-        name: "중앙 언덕",
-        fn: (x) => GROUND_Y - Math.exp(-Math.pow((x - W / 2) / 240, 2)) * 180,
-      },
-      {
-        id: "winding",
-        name: "구불구불 계곡",
-        fn: (x) => GROUND_Y - 75 - Math.sin(x * 0.011) * 95 - Math.cos(x * 0.025) * 35,
-      },
+      { id: "hill", name: "중앙 언덕", fn: (x) => GROUND_Y - Math.exp(-Math.pow((x - W / 2) / 240, 2)) * 180 },
+      { id: "winding", name: "구불구불 계곡", fn: (x) => GROUND_Y - 75 - Math.sin(x * 0.011) * 95 - Math.cos(x * 0.025) * 35 },
       {
         id: "cliffs",
         name: "양쪽 절벽",
@@ -301,13 +293,10 @@
       terrainDirty = false;
     }
 
-    function syncTerrainPixels() {
-      terrainPixels = tCtx.getImageData(0, 0, W, H).data;
-    }
+    function syncTerrainPixels() { terrainPixels = tCtx.getImageData(0, 0, W, H).data; }
 
     function isSolidAt(x, y) {
-      const ix = Math.round(x);
-      const iy = Math.round(y);
+      const ix = Math.round(x), iy = Math.round(y);
       if (ix < 0 || ix >= W) return false;
       if (iy >= H) return true;
       if (iy < 0) return false;
@@ -328,21 +317,14 @@
       tCtx.arc(x, y, radius, 0, Math.PI * 2);
       tCtx.fill();
       tCtx.restore();
-      if (deferSync) {
-        terrainDirty = true;
-      } else {
-        syncTerrainPixels();
-        terrainDirty = false;
-      }
+      if (deferSync) terrainDirty = true;
+      else { syncTerrainPixels(); terrainDirty = false; }
     }
 
     function escapeTerrainUp(b, step = 12) {
       let y = b.y;
       for (let i = 0; i < step; i++) {
-        if (!isSolidAt(b.x, y)) {
-          b.y = y - 1;
-          return true;
-        }
+        if (!isSolidAt(b.x, y)) { b.y = y - 1; return true; }
         y -= 1.2;
       }
       return false;
@@ -362,69 +344,37 @@
     ];
 
     function rollSkillChoices(count = 3) {
-      const pool = [...SKILL_POOL];
-      const picks = [];
+      const pool = [...SKILL_POOL], picks = [];
       while (picks.length < count && pool.length > 0) {
         const total = pool.reduce((sum, sk) => sum + (sk.weight || 1), 0);
-        let r = Math.random() * total;
-        let idx = 0;
-        for (let i = 0; i < pool.length; i++) {
-          r -= (pool[i].weight || 1);
-          if (r <= 0) { idx = i; break; }
-        }
-        picks.push(pool[idx]);
-        pool.splice(idx, 1);
+        let r = Math.random() * total, idx = 0;
+        for (let i = 0; i < pool.length; i++) { r -= (pool[i].weight || 1); if (r <= 0) { idx = i; break; } }
+        picks.push(pool[idx]); pool.splice(idx, 1);
       }
       return picks;
     }
 
     function defaultStats() {
-      return {
-        maxHp: 100, dmgBonus: 0, blastBonus: 0, moveBonus: 0,
-        windResist: 1, extraShots: 0, homingStacks: 0,
-        pierce: 0, bounce: 0, cluster: 0,
-      };
+      return { maxHp: 100, dmgBonus: 0, blastBonus: 0, moveBonus: 0, windResist: 1, extraShots: 0, homingStacks: 0, pierce: 0, bounce: 0, cluster: 0 };
     }
 
-    let peer = null;
-    let myPeerId = null;
-    let isHost = false;
-    let hostConn = null;
+    let peer = null, myPeerId = null, isHost = false, hostConn = null;
     const clientConns = new Map();
-    let roster = [];
-    let activeOpponentPeerId = null;
+    let roster = [], activeOpponentPeerId = null;
 
-    let mode = "pvp";
-    let phase = "wait";
-    let activeSlot = "p1";
-    let shotsInCycle = 0;
-    let round = 1;
-    let scores = { p1: 0, p2: 0 };
-    let wind = 0;
-    let myStats = defaultStats();
-    let pickedCounts = {};
-    let currentChoices = [];
-    let myPicked = false;
-    let oppPickedReady = false;
-    let pickDeadline = 0;
-    let pickInterval = null;
-    let postPickAction = "cycleComplete";
-
-    let normalSubHoming = 0;
-    let normalSubBounce = 0;
-
-    let moveMax = BASE_MOVE;
-    let moveLeft = BASE_MOVE;
-    let angleDeg = 45;
-    let power = 65;
+    let mode = "pvp", phase = "wait", activeSlot = "p1", shotsInCycle = 0, round = 1;
+    let scores = { p1: 0, p2: 0 }, wind = 0, myStats = defaultStats(), pickedCounts = {};
+    let currentChoices = [], myPicked = false, oppPickedReady = false, pickDeadline = 0;
+    let pickInterval = null, pickedRetryTimer = null, hostPickFallbackTimer = null;
+    let postPickAction = "cycleComplete", normalSubHoming = 0, normalSubBounce = 0;
+    let moveMax = BASE_MOVE, moveLeft = BASE_MOVE, angleDeg = 45, power = 65;
     const keys = {};
 
     const players = {
       p1: { x: 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#4ea8de" },
       p2: { x: W - 200, y: 200, vy: 0, hp: 100, maxHp: 100, r: PLAYER_R, color: "#f28482" },
     };
-    const projectiles = [];
-    const explosions = [];
+    const projectiles = [], explosions = [];
 
     function myRole() {
       if (mode === "practice") return "player";
@@ -448,27 +398,19 @@
 
     function updateNormalSubButtons() {
       const canAct = myRole() === "player";
-      subHomingBtn.disabled = !canAct;
-      subBounceBtn.disabled = !canAct;
+      subHomingBtn.disabled = !canAct; subBounceBtn.disabled = !canAct;
       subHomingBtn.classList.toggle("on", normalSubHoming > 0);
       subBounceBtn.classList.toggle("on", normalSubBounce > 0);
       subHomingBtn.textContent = normalSubHoming > 0 ? `파편 유도: ON (x${normalSubHoming})` : "파편 유도: OFF";
       subBounceBtn.textContent = normalSubBounce > 0 ? `파편 바운스: ON (x${normalSubBounce})` : "파편 바운스: OFF";
     }
 
-    subHomingBtn.onclick = () => {
-      normalSubHoming = normalSubHoming >= 3 ? 0 : normalSubHoming + 1;
-      updateNormalSubButtons();
-    };
-    subBounceBtn.onclick = () => {
-      normalSubBounce = normalSubBounce >= 2 ? 0 : normalSubBounce + 1;
-      updateNormalSubButtons();
-    };
+    subHomingBtn.onclick = () => { normalSubHoming = normalSubHoming >= 3 ? 0 : normalSubHoming + 1; updateNormalSubButtons(); };
+    subBounceBtn.onclick = () => { normalSubBounce = normalSubBounce >= 2 ? 0 : normalSubBounce + 1; updateNormalSubButtons(); };
 
     function updateRoleUI() {
-      const role = myRole();
-      const slot = mySlot();
-      roleTagEl.textContent = isHost ? "방장(P1)" : (slot === "p2" ? "플레이어(P2)" : "관전");
+      const role = myRole(), slot = mySlot();
+      roleTagEl.textContent = mode === "practice" ? "훈련장" : (isHost ? "방장(P1)" : (slot === "p2" ? "플레이어(P2)" : "관전"));
       roleTagEl.className = `role-badge ${role === "player" ? "player" : "spec"}`;
       startMatchBtn.disabled = !isHost || mode === "practice";
 
@@ -484,20 +426,11 @@
         const canControl = isHost && !entry.isHost;
         return `
           <div class="peer-card">
-            <div class="peer-top">
-              <span>${label}</span>
-              <span class="role-badge ${badgeClass}">${entry.role === "player" ? "P2" : "관전"}</span>
-            </div>
-            ${canControl ? `
-              <div class="peer-actions">
-                <button type="button" data-pid="${entry.peerId}" data-role="player" ${entry.role === "player" ? "class='active'" : ""}>플레이어</button>
-                <button type="button" data-pid="${entry.peerId}" data-role="spectator" ${entry.role === "spectator" ? "class='active'" : ""}>관전</button>
-              </div>
-            ` : ""}
+            <div class="peer-top"><span>${label}</span><span class="role-badge ${badgeClass}">${entry.isHost ? "P1" : (entry.role === "player" ? "P2" : "관전")}</span></div>
+            ${canControl ? `<div class="peer-actions"><button type="button" data-pid="${entry.peerId}" data-role="player" ${entry.role === "player" ? "class='active'" : ""}>플레이어</button><button type="button" data-pid="${entry.peerId}" data-role="spectator" ${entry.role === "spectator" ? "class='active'" : ""}>관전</button></div>` : ""}
           </div>
         `;
       }).join("");
-
       rosterListEl.querySelectorAll("button[data-pid]").forEach((btn) => {
         btn.onclick = () => setPeerRole(btn.dataset.pid, btn.dataset.role);
       });
@@ -506,8 +439,7 @@
     function broadcastToAll(msg, excludePeerId = null) {
       if (!isHost) return;
       for (const [pid, c] of clientConns.entries()) {
-        if (pid === excludePeerId) continue;
-        if (c.open) c.send(msg);
+        if (pid !== excludePeerId && c.open) c.send(msg);
       }
     }
 
@@ -523,9 +455,7 @@
     function setPeerRole(targetPeerId, role) {
       if (!isHost) return;
       if (role === "player") {
-        for (const r of roster) {
-          if (!r.isHost) r.role = (r.peerId === targetPeerId) ? "player" : "spectator";
-        }
+        for (const r of roster) if (!r.isHost) r.role = (r.peerId === targetPeerId) ? "player" : "spectator";
       } else {
         const entry = roster.find((r) => r.peerId === targetPeerId);
         if (entry && !entry.isHost) entry.role = "spectator";
@@ -537,60 +467,29 @@
     function renderSkills() {
       const entries = Object.entries(pickedCounts);
       if (entries.length === 0) {
-        mySkillsEl.className = "side-empty";
-        mySkillsEl.textContent = "아직 선택한 스킬이 없습니다.";
-        return;
+        mySkillsEl.className = "side-empty"; mySkillsEl.textContent = "아직 선택한 스킬이 없습니다."; return;
       }
       mySkillsEl.className = "";
-      mySkillsEl.innerHTML = entries
-        .map(([id, cnt]) => {
-          const sk = SKILL_POOL.find((item) => item.id === id);
-          if (!sk) return "";
-          return `
-            <div class="skill-item">
-              <div class="skill-item-top">
-                <span>${sk.name}</span>
-                <span class="skill-stack">x${cnt}</span>
-              </div>
-              <div class="skill-desc">${sk.desc}</div>
-            </div>
-          `;
-        })
-        .join("");
+      mySkillsEl.innerHTML = entries.map(([id, cnt]) => {
+        const sk = SKILL_POOL.find((item) => item.id === id);
+        return sk ? `<div class="skill-item"><div class="skill-item-top"><span>${sk.name}</span><span class="skill-stack">x${cnt}</span></div><div class="skill-desc">${sk.desc}</div></div>` : "";
+      }).join("");
     }
 
-    function rollWind() {
-      wind = Math.random() * 0.14 - 0.07;
-      return wind;
-    }
-
-    function resetTurnMove() {
-      moveMax = BASE_MOVE + myStats.moveBonus;
-      moveLeft = moveMax;
-    }
-
-    function normalizeAngle(deg) {
-      return ((deg % 360) + 360) % 360;
-    }
-
-    function normalizeRad(rad) {
-      while (rad > Math.PI) rad -= Math.PI * 2;
-      while (rad < -Math.PI) rad += Math.PI * 2;
-      return rad;
-    }
+    function rollWind() { wind = Math.random() * 0.14 - 0.07; return wind; }
+    function resetTurnMove() { moveMax = BASE_MOVE + myStats.moveBonus; moveLeft = moveMax; }
+    function normalizeAngle(deg) { return ((deg % 360) + 360) % 360; }
+    function normalizeRad(rad) { while (rad > Math.PI) rad -= Math.PI * 2; while (rad < -Math.PI) rad += Math.PI * 2; return rad; }
 
     function clearPickTimer() {
-      if (pickInterval) {
-        clearInterval(pickInterval);
-        pickInterval = null;
-      }
+      if (pickInterval) { clearInterval(pickInterval); pickInterval = null; }
+      if (pickedRetryTimer) { clearInterval(pickedRetryTimer); pickedRetryTimer = null; }
+      if (hostPickFallbackTimer) { clearTimeout(hostPickFallbackTimer); hostPickFallbackTimer = null; }
     }
 
     function placePlayersOnTerrain() {
-      players.p1.x = 200;
-      players.p2.x = W - 200;
-      players.p1.vy = 0;
-      players.p2.vy = 0;
+      players.p1.x = 200; players.p2.x = W - 200;
+      players.p1.vy = 0; players.p2.vy = 0;
       players.p1.y = findSurfaceY(players.p1.x, 0) - players.p1.r;
       players.p2.y = findSurfaceY(players.p2.x, 0) - players.p2.r;
     }
@@ -598,123 +497,61 @@
     function startRound(isNewMatch = false, presetIdx = null) {
       clearPickTimer();
       if (isNewMatch) {
-        round = 1;
-        scores = { p1: 0, p2: 0 };
-        myStats = defaultStats();
-        pickedCounts = {};
-        renderSkills();
-        terrainIndex = 0;
+        round = 1; scores = { p1: 0, p2: 0 }; myStats = defaultStats(); pickedCounts = {}; renderSkills(); terrainIndex = 0;
       }
-      const nextPreset = (typeof presetIdx === "number")
-        ? presetIdx
-        : (isNewMatch ? 0 : (terrainIndex + 1) % TERRAIN_PRESETS.length);
+      const nextPreset = (typeof presetIdx === "number") ? presetIdx : (isNewMatch ? 0 : (terrainIndex + 1) % TERRAIN_PRESETS.length);
       applyTerrainPreset(nextPreset, false);
-      if (isHost || mode === "practice") {
-        players.p1.maxHp = myStats.maxHp;
-        players.p1.hp = myStats.maxHp;
-        players.p2.maxHp = 100;
-        players.p2.hp = 100;
-      }
+      if (isHost || mode === "practice") { players.p1.maxHp = myStats.maxHp; players.p1.hp = myStats.maxHp; players.p2.maxHp = 100; players.p2.hp = 100; }
       placePlayersOnTerrain();
-      angleDeg = 45;
-      projectiles.length = 0;
-      explosions.length = 0;
-      shotsInCycle = 0;
-      activeSlot = "p1";
-      resetTurnMove();
-      myPicked = false;
-      oppPickedReady = false;
-      overlay.classList.remove("show");
-      phase = "play";
+      angleDeg = 45; projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
+      resetTurnMove(); myPicked = false; oppPickedReady = false; overlay.classList.remove("show"); phase = "play";
 
       if (mode === "practice") {
-        rollWind();
-        statusEl.textContent = `훈련장 (${currentTerrainPreset.name}) · 2발 후 스킬 선택`;
+        rollWind(); statusEl.textContent = `훈련장 (${currentTerrainPreset.name}) · 2발 후 스킬 선택`;
       } else if (isHost) {
         const w = rollWind();
-        broadcastToAll({
-          type: "roundStart",
-          round,
-          scores,
-          wind: w,
-          terrainIdx: nextPreset,
-          p1MaxHp: players.p1.maxHp,
-          activeOpponentPeerId,
-        });
+        broadcastToAll({ type: "roundStart", round, scores, wind: w, terrainIdx: nextPreset, p1MaxHp: players.p1.maxHp, activeOpponentPeerId });
         statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴!`;
       } else {
         statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴 대기 중...`;
       }
-      updateRoleUI();
-      updateNormalSubButtons();
+      updateRoleUI(); updateNormalSubButtons();
     }
 
     function openTurnSkillPick(action = "cycleComplete", winnerSlot = null) {
-      clearPickTimer();
-      postPickAction = action;
-      phase = "pick";
-      myPicked = false;
-      oppPickedReady = false;
-      pickDeadline = performance.now() + PICK_DURATION_MS;
-      overlay.classList.add("show");
+      clearPickTimer(); postPickAction = action; phase = "pick"; myPicked = false; oppPickedReady = false;
+      pickDeadline = performance.now() + PICK_DURATION_MS; overlay.classList.add("show");
+      resultText.textContent = action === "nextRound" ? (winnerSlot === mySlot() ? `Round ${round} 승리!` : `Round ${round} 종료`) : "1턴 종료 · 스킬 선택";
 
-      if (action === "nextRound") {
-        resultText.textContent = winnerSlot === mySlot() ? `Round ${round} 승리!` : `Round ${round} 종료`;
-      } else {
-        resultText.textContent = "1턴 종료 · 스킬 선택";
+      if (myRole() !== "player" && mode !== "practice") {
+        subText.textContent = "관전 중입니다. 플레이어들의 선택을 기다리는 중..."; cardsBox.innerHTML = ""; pickTimerEl.textContent = "7.0초"; return;
       }
-
-      const role = myRole();
-      if (role !== "player" && mode !== "practice") {
-        subText.textContent = "관전 중입니다. 플레이어들의 선택을 기다리는 중...";
-        cardsBox.innerHTML = "";
-        pickTimerEl.textContent = "7.0초";
-        return;
-      }
-
-      subText.textContent = "7초 안에 1/2/3 선택 (미선택 시 랜덤) · 맵은 라운드마다 변경";
-      cardsBox.innerHTML = "";
+      subText.textContent = "7초 안에 1/2/3 선택 (미선택 시 랜덤) · 맵은 라운드마다 변경"; cardsBox.innerHTML = "";
       currentChoices = rollSkillChoices(3);
       currentChoices.forEach((sk, i) => {
-        const div = document.createElement("div");
-        div.className = "card";
+        const div = document.createElement("div"); div.className = "card";
         const cur = pickedCounts[sk.id] || 0;
         div.innerHTML = `<div class="key-badge">키 ${i + 1}${cur ? ` · 현재 x${cur}` : ""}</div><h3>${sk.name}</h3><p>${sk.desc}</p>`;
-        div.onclick = () => pickSkill(i);
-        cardsBox.appendChild(div);
+        div.onclick = () => pickSkill(i); cardsBox.appendChild(div);
       });
-
       pickInterval = setInterval(() => {
         const leftMs = Math.max(0, pickDeadline - performance.now());
         pickTimerEl.textContent = `${(leftMs / 1000).toFixed(1)}초`;
-        if (leftMs <= 0 && !myPicked) {
-          const randIdx = Math.floor(Math.random() * currentChoices.length);
-          pickSkill(randIdx);
-        }
+        if (leftMs <= 0 && !myPicked) pickSkill(Math.floor(Math.random() * currentChoices.length));
       }, 100);
     }
 
     function applyCycleAdvance(nextWind) {
-      placePlayersOnTerrain();
-      projectiles.length = 0;
-      explosions.length = 0;
-      shotsInCycle = 0;
-      activeSlot = "p1";
-      wind = nextWind;
-      resetTurnMove();
-      phase = "play";
+      placePlayersOnTerrain(); projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
+      wind = nextWind; resetTurnMove(); phase = "play";
       statusEl.textContent = `R${round} [${currentTerrainPreset.name}] 새 턴 시작!`;
     }
 
     function finishPickPhase() {
-      clearPickTimer();
-      overlay.classList.remove("show");
-      if (postPickAction === "nextRound") {
-        round++;
-        startRound(false);
-      } else if (mode === "practice") {
-        applyCycleAdvance(rollWind());
-      } else if (isHost) {
+      clearPickTimer(); overlay.classList.remove("show");
+      if (postPickAction === "nextRound") { round++; startRound(false); }
+      else if (mode === "practice") applyCycleAdvance(rollWind());
+      else if (isHost) {
         const nextWind = rollWind();
         broadcastToAll({ type: "cycleAdvance", wind: nextWind });
         applyCycleAdvance(nextWind);
@@ -723,36 +560,26 @@
 
     function pickSkill(idx) {
       if (phase !== "pick" || myPicked) return;
-      const sk = currentChoices[idx];
-      if (!sk) return;
-      clearPickTimer();
-      sk.apply(myStats);
-      pickedCounts[sk.id] = (pickedCounts[sk.id] || 0) + 1;
-      renderSkills();
+      const sk = currentChoices[idx]; if (!sk) return;
+      clearPickTimer(); sk.apply(myStats);
+      pickedCounts[sk.id] = (pickedCounts[sk.id] || 0) + 1; renderSkills();
       if (isHost || mode === "practice") {
-        players.p1.maxHp = myStats.maxHp;
-        players.p1.hp = Math.min(players.p1.maxHp, players.p1.hp + 35);
+        players.p1.maxHp = myStats.maxHp; players.p1.hp = Math.min(players.p1.maxHp, players.p1.hp + 35);
       } else if (mySlot() === "p2") {
-        players.p2.maxHp = myStats.maxHp;
-        players.p2.hp = Math.min(players.p2.maxHp, players.p2.hp + 35);
+        players.p2.maxHp = myStats.maxHp; players.p2.hp = Math.min(players.p2.maxHp, players.p2.hp + 35);
         hostConn?.open && hostConn.send({ type: "hp", peerId: myPeerId, hp: players.p2.hp, maxHp: players.p2.maxHp });
       }
-      myPicked = true;
-      cardsBox.innerHTML = "";
-      pickTimerEl.textContent = "선택 완료";
+      myPicked = true; cardsBox.innerHTML = ""; pickTimerEl.textContent = "선택 완료";
 
-      if (mode === "practice") {
-        finishPickPhase();
-        return;
-      }
+      if (mode === "practice") { finishPickPhase(); return; }
       if (isHost) {
         subText.textContent = "상대 선택 대기 중...";
-        if (!activeOpponentPeerId || oppPickedReady) {
-          finishPickPhase();
-        }
+        if (!activeOpponentPeerId || oppPickedReady) finishPickPhase();
+        else hostPickFallbackTimer = setTimeout(() => { if (phase === "pick" && myPicked) finishPickPhase(); }, 3500);
       } else {
         subText.textContent = "방장이 다음 턴을 여는 중...";
-        hostConn?.open && hostConn.send({ type: "pickedReady", peerId: myPeerId });
+        const sendReady = () => { if (hostConn?.open && phase === "pick" && myPicked) hostConn.send({ type: "pickedReady", peerId: myPeerId }); };
+        sendReady(); pickedRetryTimer = setInterval(sendReady, 1200);
       }
     }
 
@@ -760,20 +587,13 @@
       if (phase !== "flying") return;
       shotsInCycle++;
       if (shotsInCycle >= 2) {
-        if (mode === "practice") {
-          openTurnSkillPick("cycleComplete");
-        } else if (isHost) {
-          broadcastToAll({ type: "openTurnPick", action: "cycleComplete" });
-          openTurnSkillPick("cycleComplete");
-        }
+        if (mode === "practice") openTurnSkillPick("cycleComplete");
+        else if (isHost) { broadcastToAll({ type: "openTurnPick", action: "cycleComplete" }); openTurnSkillPick("cycleComplete"); }
         return;
       }
-      activeSlot = activeSlot === "p1" ? "p2" : "p1";
-      resetTurnMove();
-      phase = "play";
-      if (mode === "practice") {
-        statusEl.textContent = `훈련장 (${currentTerrainPreset.name}): 2번째 샷`;
-      } else if (isHost) {
+      activeSlot = activeSlot === "p1" ? "p2" : "p1"; resetTurnMove(); phase = "play";
+      if (mode === "practice") statusEl.textContent = `훈련장 (${currentTerrainPreset.name}): 2번째 샷`;
+      else if (isHost) {
         const w = rollWind();
         broadcastToAll({ type: "turn", activeSlot, shotsInCycle, wind: w });
         statusEl.textContent = activeSlot === "p1" ? "내 턴(P1)!" : "상대 턴(P2)!";
@@ -782,168 +602,92 @@
 
     function sendAction(data) {
       if (mode !== "pvp") return;
-      if (isHost) {
-        broadcastToAll(data);
-      } else if (hostConn?.open) {
-        hostConn.send({ ...data, peerId: myPeerId });
-      }
+      if (isHost) broadcastToAll(data);
+      else if (hostConn?.open) hostConn.send({ ...data, peerId: myPeerId });
     }
 
     function handleHostMessage(senderPid, msg) {
       if (msg.type === "hello") {
-        const existing = roster.find((r) => r.peerId === senderPid);
-        if (!existing) {
+        if (!roster.find((r) => r.peerId === senderPid)) {
           const hasOppPlayer = roster.some((r) => !r.isHost && r.role === "player");
-          roster.push({
-            peerId: senderPid,
-            name: `참가자 ${roster.length}`,
-            role: hasOppPlayer ? "spectator" : "player",
-            isHost: false,
-          });
+          roster.push({ peerId: senderPid, name: `참가자 ${roster.length}`, role: hasOppPlayer ? "spectator" : "player", isHost: false });
         }
-        syncRoster();
-        return;
+        syncRoster(); return;
       }
-
       const sender = roster.find((r) => r.peerId === senderPid);
       if (!sender || sender.role !== "player") return;
       if (!activeOpponentPeerId) activeOpponentPeerId = senderPid;
 
       if (msg.type === "pos") {
-        players.p2.x = msg.x;
-        players.p2.y = msg.y;
+        players.p2.x = msg.x; players.p2.y = msg.y; players.p2.vy = 0;
         broadcastToAll({ type: "worldPos", slot: "p2", x: msg.x, y: msg.y }, senderPid);
       } else if (msg.type === "hp") {
-        players.p2.hp = msg.hp;
-        players.p2.maxHp = msg.maxHp;
+        players.p2.hp = msg.hp; players.p2.maxHp = msg.maxHp;
         broadcastToAll({ type: "worldHp", slot: "p2", hp: msg.hp, maxHp: msg.maxHp }, senderPid);
       } else if (msg.type === "fire") {
         phase = "flying";
-        for (const b of msg.shots) {
-          projectiles.push({ ...b, ownerSlot: "p2", age: 0 });
-        }
+        for (const b of msg.shots) projectiles.push({ ...b, ownerSlot: "p2", age: 0 });
         broadcastToAll({ type: "worldFire", slot: "p2", shots: msg.shots }, senderPid);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, true);
         broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, senderPid);
       } else if (msg.type === "hit") {
         if (phase === "pick") return;
-        const target = players[msg.targetSlot];
-        if (!target) return;
+        const target = players[msg.targetSlot]; if (!target) return;
         target.hp = Math.max(0, target.hp - msg.dmg);
         broadcastToAll({ type: "worldHp", slot: msg.targetSlot, hp: target.hp, maxHp: target.maxHp });
         if (players.p1.hp <= 0 || players.p2.hp <= 0) {
           const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
-          scores[winnerSlot]++;
-          broadcastToAll({ type: "roundEndPick", winnerSlot, scores });
-          openTurnSkillPick("nextRound", winnerSlot);
+          scores[winnerSlot]++; broadcastToAll({ type: "roundEndPick", winnerSlot, scores }); openTurnSkillPick("nextRound", winnerSlot);
         }
       } else if (msg.type === "pickedReady") {
         oppPickedReady = true;
-        if (myPicked) {
-          finishPickPhase();
-        }
+        if (myPicked && phase === "pick") finishPickPhase();
       }
     }
 
     function handleClientMessage(msg) {
       if (msg.type === "roster") {
-        roster = msg.roster || [];
-        activeOpponentPeerId = msg.activeOpponentPeerId || null;
-        updateRoleUI();
-        updateNormalSubButtons();
+        roster = msg.roster || []; activeOpponentPeerId = msg.activeOpponentPeerId || null; updateRoleUI(); updateNormalSubButtons();
       } else if (msg.type === "roundStart") {
-        clearPickTimer();
-        mode = "pvp";
-        round = msg.round;
-        scores = msg.scores;
-        wind = msg.wind;
+        clearPickTimer(); mode = "pvp"; round = msg.round; scores = msg.scores; wind = msg.wind;
         applyTerrainPreset(msg.terrainIdx, false);
-        players.p1.maxHp = msg.p1MaxHp;
-        players.p1.hp = msg.p1MaxHp;
-        players.p2.maxHp = myStats.maxHp;
-        players.p2.hp = myStats.maxHp;
-        placePlayersOnTerrain();
-        projectiles.length = 0;
-        explosions.length = 0;
-        shotsInCycle = 0;
-        activeSlot = "p1";
-        resetTurnMove();
-        myPicked = false;
-        overlay.classList.remove("show");
-        phase = "play";
-        if (mySlot() === "p2") {
-          hostConn?.open && hostConn.send({ type: "hp", peerId: myPeerId, hp: players.p2.hp, maxHp: players.p2.maxHp });
-        }
+        players.p1.maxHp = msg.p1MaxHp; players.p1.hp = msg.p1MaxHp; players.p2.maxHp = myStats.maxHp; players.p2.hp = myStats.maxHp;
+        placePlayersOnTerrain(); projectiles.length = 0; explosions.length = 0; shotsInCycle = 0; activeSlot = "p1";
+        resetTurnMove(); myPicked = false; overlay.classList.remove("show"); phase = "play";
+        if (mySlot() === "p2" && hostConn?.open) hostConn.send({ type: "hp", peerId: myPeerId, hp: players.p2.hp, maxHp: players.p2.maxHp });
         statusEl.textContent = `R${round} [${currentTerrainPreset.name}] P1 턴`;
       } else if (msg.type === "turn") {
-        activeSlot = msg.activeSlot;
-        shotsInCycle = msg.shotsInCycle;
-        wind = msg.wind;
-        resetTurnMove();
-        phase = "play";
+        activeSlot = msg.activeSlot; shotsInCycle = msg.shotsInCycle; wind = msg.wind; resetTurnMove(); phase = "play";
         statusEl.textContent = isMyTurn() ? "내 턴! 조준 후 Space 발사" : "상대 턴...";
-      } else if (msg.type === "openTurnPick") {
-        openTurnSkillPick(msg.action || "cycleComplete");
-      } else if (msg.type === "cycleAdvance") {
-        applyCycleAdvance(msg.wind);
-      } else if (msg.type === "worldPos") {
-        if (players[msg.slot]) {
-          players[msg.slot].x = msg.x;
-          players[msg.slot].y = msg.y;
-          players[msg.slot].vy = 0;
-        }
-      } else if (msg.type === "worldHp") {
-        if (players[msg.slot]) {
-          players[msg.slot].hp = msg.hp;
-          players[msg.slot].maxHp = msg.maxHp;
-        }
-      } else if (msg.type === "worldCarve") {
-        carveTerrain(msg.x, msg.y, msg.radius, true);
-      } else if (msg.type === "worldFire") {
-        phase = "flying";
-        for (const b of msg.shots) {
-          projectiles.push({ ...b, ownerSlot: msg.slot, age: 0 });
-        }
-      } else if (msg.type === "roundEndPick") {
-        scores = msg.scores;
-        openTurnSkillPick("nextRound", msg.winnerSlot);
-      }
+      } else if (msg.type === "openTurnPick") openTurnSkillPick(msg.action || "cycleComplete");
+      else if (msg.type === "cycleAdvance") applyCycleAdvance(msg.wind);
+      else if (msg.type === "worldPos") { if (players[msg.slot]) { players[msg.slot].x = msg.x; players[msg.slot].y = msg.y; players[msg.slot].vy = 0; } }
+      else if (msg.type === "worldHp") { if (players[msg.slot]) { players[msg.slot].hp = msg.hp; players[msg.slot].maxHp = msg.maxHp; } }
+      else if (msg.type === "worldCarve") carveTerrain(msg.x, msg.y, msg.radius, true);
+      else if (msg.type === "worldFire") { phase = "flying"; for (const b of msg.shots) projectiles.push({ ...b, ownerSlot: msg.slot, age: 0 }); }
+      else if (msg.type === "roundEndPick") { scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot); }
     }
 
     hostBtn.onclick = () => {
-      isHost = true;
-      peer = new Peer();
+      isHost = true; peer = new Peer();
       peer.on("open", (id) => {
-        myPeerId = id;
-        roomInput.value = id;
-        roster = [{ peerId: id, name: "나", role: "player", isHost: true }];
-        startMatchBtn.disabled = false;
-        updateRoleUI();
-        updateNormalSubButtons();
-        statusEl.textContent = "방 생성됨! 친구들에게 코드를 공유하세요.";
+        myPeerId = id; roomInput.value = id; roster = [{ peerId: id, name: "나", role: "player", isHost: true }];
+        startMatchBtn.disabled = false; updateRoleUI(); updateNormalSubButtons(); statusEl.textContent = "방 생성됨! 친구들에게 코드를 공유하세요.";
       });
       peer.on("connection", (c) => {
-        const pid = c.peer;
-        clientConns.set(pid, c);
+        const pid = c.peer; clientConns.set(pid, c);
         c.on("open", () => syncRoster());
         c.on("data", (msg) => handleHostMessage(msg.peerId || pid, msg));
-        c.on("close", () => {
-          clientConns.delete(pid);
-          roster = roster.filter((r) => r.peerId !== pid);
-          syncRoster();
-        });
+        c.on("close", () => { clientConns.delete(pid); roster = roster.filter((r) => r.peerId !== pid); syncRoster(); });
       });
     };
 
     joinBtn.onclick = () => {
-      const code = roomInput.value.trim();
-      if (!code) return;
-      isHost = false;
-      peer = new Peer();
+      const code = roomInput.value.trim(); if (!code) return;
+      isHost = false; peer = new Peer();
       peer.on("open", (id) => {
-        myPeerId = id;
-        hostConn = peer.connect(code);
+        myPeerId = id; hostConn = peer.connect(code);
         hostConn.on("open", () => {
           hostConn.send({ type: "hello", peerId: myPeerId });
           hostConn.send({ type: "pos", peerId: myPeerId, x: players.p2.x, y: players.p2.y });
@@ -953,164 +697,86 @@
       });
     };
 
-    copyBtn.onclick = async () => {
-      if (!roomInput.value) return;
-      await navigator.clipboard.writeText(roomInput.value);
-      statusEl.textContent = "코드 복사 완료!";
-    };
+    copyBtn.onclick = async () => { if (!roomInput.value) return; await navigator.clipboard.writeText(roomInput.value); statusEl.textContent = "코드 복사 완료!"; };
 
     startMatchBtn.onclick = () => {
-      if (!isHost) return;
-      mode = "pvp";
-      practiceBtn.classList.remove("active");
-      practiceBtn.textContent = "훈련장";
-      startRound(true);
+      if (!isHost) return; mode = "pvp"; practiceBtn.classList.remove("active"); practiceBtn.textContent = "훈련장"; startRound(true);
     };
 
     practiceBtn.onclick = () => {
       if (mode === "practice") {
-        mode = "pvp";
-        practiceBtn.classList.remove("active");
-        practiceBtn.textContent = "훈련장";
-        phase = "wait";
-        clearPickTimer();
-        overlay.classList.remove("show");
-        statusEl.textContent = "대기 중";
-        updateRoleUI();
-        updateNormalSubButtons();
-      } else {
-        mode = "practice";
-        practiceBtn.classList.add("active");
-        practiceBtn.textContent = "대전 복귀";
-        startRound(true);
-      }
+        mode = "pvp"; practiceBtn.classList.remove("active"); practiceBtn.textContent = "훈련장"; phase = "wait";
+        clearPickTimer(); overlay.classList.remove("show"); statusEl.textContent = "대기 중"; updateRoleUI(); updateNormalSubButtons();
+      } else { mode = "practice"; practiceBtn.classList.add("active"); practiceBtn.textContent = "대전 복귀"; startRound(true); }
     };
 
     function fireWeapon() {
       if (!isMyTurn()) return;
-      const slot = mySlot() || "p1";
-      const shooter = players[slot];
-      const rad = (angleDeg * Math.PI) / 180;
-      const speed = (power / 100) * 22;
-      const count = 1 + myStats.extraShots;
-      const dmg = 24 + myStats.dmgBonus;
-      const blast = 48 + myStats.blastBonus;
-      const r = 6;
-
-      const shots = [];
+      const slot = mySlot() || "p1", shooter = players[slot], rad = (angleDeg * Math.PI) / 180, speed = (power / 100) * 22;
+      const count = 1 + myStats.extraShots, dmg = 24 + myStats.dmgBonus, blast = 48 + myStats.blastBonus, shots = [];
       for (let i = 0; i < count; i++) {
-        const spread = (i - (count - 1) / 2) * 0.08;
-        const a = rad + spread;
+        const a = rad + (i - (count - 1) / 2) * 0.08;
         const b = {
-          x: shooter.x + Math.cos(a) * 20,
-          y: shooter.y - Math.sin(a) * 20,
-          vx: Math.cos(a) * speed,
-          vy: -Math.sin(a) * speed,
-          r, dmg, blast,
-          windFactor: myStats.windResist,
-          homingStacks: myStats.homingStacks,
-          subHomingBonus: normalSubHoming,
-          pierce: myStats.pierce,
-          bounce: myStats.bounce,
-          subBounceBonus: normalSubBounce,
-          cluster: myStats.cluster,
-          isSub: false,
-          ownerSlot: slot,
-          age: 0,
+          x: shooter.x + Math.cos(a) * 20, y: shooter.y - Math.sin(a) * 20, vx: Math.cos(a) * speed, vy: -Math.sin(a) * speed,
+          r: 6, dmg, blast, windFactor: myStats.windResist, homingStacks: myStats.homingStacks, subHomingBonus: normalSubHoming,
+          pierce: myStats.pierce, bounce: myStats.bounce, subBounceBonus: normalSubBounce, cluster: myStats.cluster, isSub: false, ownerSlot: slot, age: 0,
         };
-        projectiles.push(b);
-        shots.push(b);
+        projectiles.push(b); shots.push(b);
       }
-
-      phase = "flying";
-      sendAction({ type: "fire", shots });
+      phase = "flying"; sendAction({ type: "fire", shots });
     }
 
     window.addEventListener("keydown", (e) => {
       if (document.activeElement === roomInput) return;
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
       keys[e.code] = true;
-
       if (phase === "pick") {
         if (myRole() === "player" || mode === "practice") {
-          if (e.code === "Digit1") pickSkill(0);
-          if (e.code === "Digit2") pickSkill(1);
-          if (e.code === "Digit3") pickSkill(2);
+          if (e.code === "Digit1") pickSkill(0); if (e.code === "Digit2") pickSkill(1); if (e.code === "Digit3") pickSkill(2);
         }
         return;
       }
-      if (!isMyTurn()) return;
-      if (e.code === "Space") fireWeapon();
+      if (isMyTurn() && e.code === "Space") fireWeapon();
     });
     window.addEventListener("keyup", (e) => (keys[e.code] = false));
 
     function spawnCluster(b) {
       if (b.isSub || b.cluster <= 0) return;
-      const count = 4 + b.cluster * 2;
-      const subShots = [];
+      const count = 4 + b.cluster * 2, subShots = [];
       for (let k = 0; k < count; k++) {
-        const a = -Math.PI * (0.2 + (0.6 * k) / Math.max(1, count - 1));
-        const spd = 4.4 + Math.random() * 2.9;
-        const subBounce = Math.min(3, (b.bounce > 0 ? 1 : 0) + (b.subBounceBonus || 0));
+        const a = -Math.PI * (0.2 + (0.6 * k) / Math.max(1, count - 1)), spd = 4.4 + Math.random() * 2.9;
         const sub = {
-          x: b.x,
-          y: b.y - 6,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd,
-          r: 3.8,
-          dmg: Math.max(4, Math.round(b.dmg * 0.35)),
-          blast: Math.max(18, Math.round(b.blast * 0.4)),
-          windFactor: b.windFactor,
-          homingStacks: 0,
-          subHomingBonus: 0,
-          pierce: b.pierce,
-          bounce: subBounce,
-          subBounceBonus: 0,
-          cluster: 0,
-          isSub: true,
-          ownerSlot: b.ownerSlot,
-          age: 0,
+          x: b.x, y: b.y - 6, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 3.8,
+          dmg: Math.max(4, Math.round(b.dmg * 0.35)), blast: Math.max(18, Math.round(b.blast * 0.4)), windFactor: b.windFactor,
+          homingStacks: 0, subHomingBonus: 0, pierce: b.pierce, bounce: Math.min(3, (b.bounce > 0 ? 1 : 0) + (b.subBounceBonus || 0)),
+          subBounceBonus: 0, cluster: 0, isSub: true, ownerSlot: b.ownerSlot, age: 0,
         };
-        escapeTerrainUp(sub, 12);
-        projectiles.push(sub);
-        if (sub.ownerSlot === mySlot()) subShots.push(sub);
+        escapeTerrainUp(sub, 12); projectiles.push(sub); if (sub.ownerSlot === mySlot()) subShots.push(sub);
       }
       if (subShots.length) sendAction({ type: "fire", shots: subShots });
     }
 
     function applyPlayerGravity(p) {
-      p.vy += GRAVITY;
-      p.y += p.vy;
+      p.vy += GRAVITY; p.y += p.vy;
       const floorY = findSurfaceY(p.x, p.y);
-      if (p.y + p.r >= floorY) {
-        p.y = floorY - p.r;
-        p.vy = 0;
-      }
+      if (p.y + p.r >= floorY) { p.y = floorY - p.r; p.vy = 0; }
       if (p.y > H + 60) p.hp = 0;
     }
 
     function explode(b) {
-      carveTerrain(b.x, b.y, b.blast, true);
-      explosions.push({ x: b.x, y: b.y, r: 8, maxR: b.blast, alpha: 1 });
-      spawnCluster(b);
-
+      carveTerrain(b.x, b.y, b.blast, true); explosions.push({ x: b.x, y: b.y, r: 8, maxR: b.blast, alpha: 1 }); spawnCluster(b);
       const author = mySlot() || "p1";
       if (b.ownerSlot === author && (myRole() === "player" || mode === "practice")) {
         sendAction({ type: "carve", x: b.x, y: b.y, radius: b.blast });
-
         for (const targetSlot of ["p1", "p2"]) {
-          const target = players[targetSlot];
-          const dist = Math.hypot(target.x - b.x, target.y - b.y);
+          const target = players[targetSlot], dist = Math.hypot(target.x - b.x, target.y - b.y);
           if (dist < b.blast + target.r) {
-            const mult = targetSlot === author ? 0.75 : 1;
-            const dmg = Math.max(5, Math.round(b.dmg * mult * (1 - dist / (b.blast + target.r + 35))));
+            const dmg = Math.max(5, Math.round(b.dmg * (targetSlot === author ? 0.75 : 1) * (1 - dist / (b.blast + target.r + 35))));
             target.hp = Math.max(0, target.hp - dmg);
-            if (mode === "pvp") {
-              sendAction({ type: "hit", targetSlot, dmg });
-            } else if (players.p1.hp <= 0 || players.p2.hp <= 0) {
+            if (mode === "pvp") sendAction({ type: "hit", targetSlot, dmg });
+            else if (players.p1.hp <= 0 || players.p2.hp <= 0) {
               const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
-              scores[winnerSlot]++;
-              openTurnSkillPick("nextRound", winnerSlot);
+              scores[winnerSlot]++; openTurnSkillPick("nextRound", winnerSlot);
             }
           }
         }
@@ -1119,22 +785,10 @@
 
     function update() {
       if (isMyTurn()) {
-        const slot = mySlot() || "p1";
-        const p = players[slot];
-        const minX = slot === "p1" ? 24 : W * 0.55;
-        const maxX = slot === "p1" ? W * 0.45 : W - 24;
-        if (keys["KeyA"] && moveLeft > 0) {
-          const nextX = Math.max(minX, p.x - 3.4);
-          moveLeft = Math.max(0, moveLeft - Math.abs(nextX - p.x));
-          p.x = nextX;
-          sendAction({ type: "pos", x: p.x, y: p.y });
-        }
-        if (keys["KeyD"] && moveLeft > 0) {
-          const nextX = Math.min(maxX, p.x + 3.4);
-          moveLeft = Math.max(0, moveLeft - Math.abs(nextX - p.x));
-          p.x = nextX;
-          sendAction({ type: "pos", x: p.x, y: p.y });
-        }
+        const slot = mySlot() || "p1", p = players[slot];
+        const minX = slot === "p1" ? 24 : W * 0.55, maxX = slot === "p1" ? W * 0.45 : W - 24;
+        if (keys["KeyA"] && moveLeft > 0) { const nx = Math.max(minX, p.x - 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; sendAction({ type: "pos", x: p.x, y: p.y }); }
+        if (keys["KeyD"] && moveLeft > 0) { const nx = Math.min(maxX, p.x + 3.4); moveLeft = Math.max(0, moveLeft - Math.abs(nx - p.x)); p.x = nx; sendAction({ type: "pos", x: p.x, y: p.y }); }
         if (keys["ArrowUp"]) angleDeg = normalizeAngle(angleDeg + 1.4);
         if (keys["ArrowDown"]) angleDeg = normalizeAngle(angleDeg - 1.4);
         if (keys["ArrowLeft"]) angleDeg = normalizeAngle(angleDeg + 1.8);
@@ -1144,196 +798,83 @@
       }
 
       if (phase !== "wait") {
-        applyPlayerGravity(players.p1);
-        applyPlayerGravity(players.p2);
-        if (mode === "pvp" && isHost && phase === "play") {
-          if (players.p1.hp <= 0 || players.p2.hp <= 0) {
-            const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
-            scores[winnerSlot]++;
-            broadcastToAll({ type: "roundEndPick", winnerSlot, scores });
-            openTurnSkillPick("nextRound", winnerSlot);
-          }
+        applyPlayerGravity(players.p1); applyPlayerGravity(players.p2);
+        if (mode === "pvp" && isHost && phase === "play" && (players.p1.hp <= 0 || players.p2.hp <= 0)) {
+          const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
+          scores[winnerSlot]++; broadcastToAll({ type: "roundEndPick", winnerSlot, scores }); openTurnSkillPick("nextRound", winnerSlot);
         }
       }
 
       if (projectiles.length > 0) {
         for (let i = projectiles.length - 1; i >= 0; i--) {
-          const b = projectiles[i];
-          b.age++;
-          const targetSlot = b.ownerSlot === "p1" ? "p2" : "p1";
-          const target = players[targetSlot];
-
-          b.vx += wind * b.windFactor;
-          b.vy += GRAVITY;
-
+          const b = projectiles[i]; b.age++;
+          const target = players[b.ownerSlot === "p1" ? "p2" : "p1"];
+          b.vx += wind * b.windFactor; b.vy += GRAVITY;
           if (!b.isSub && b.homingStacks > 0 && b.age >= 18) {
             const speed = Math.hypot(b.vx, b.vy);
             if (speed > 0.01) {
-              const desiredAngle = Math.atan2(target.y - b.y, target.x - b.x);
-              const currentAngle = Math.atan2(b.vy, b.vx);
-              const diff = normalizeRad(desiredAngle - currentAngle);
+              const diff = normalizeRad(Math.atan2(target.y - b.y, target.x - b.x) - Math.atan2(b.vy, b.vx));
               const maxTurn = Math.min(0.016, 0.0025 + b.homingStacks * 0.003);
-              const steer = Math.max(-maxTurn, Math.min(maxTurn, diff));
-              const nextAngle = currentAngle + steer;
-              b.vx = Math.cos(nextAngle) * speed;
-              b.vy = Math.sin(nextAngle) * speed;
+              const nextAngle = Math.atan2(b.vy, b.vx) + Math.max(-maxTurn, Math.min(maxTurn, diff));
+              b.vx = Math.cos(nextAngle) * speed; b.vy = Math.sin(nextAngle) * speed;
             }
           }
-
-          b.x += b.vx;
-          b.y += b.vy;
-
-          const hitGround = isSolidAt(b.x, b.y);
-          const out = b.x < -50 || b.x > W + 50 || b.y > H + 50;
+          b.x += b.vx; b.y += b.vy;
+          const hitGround = isSolidAt(b.x, b.y), out = b.x < -50 || b.x > W + 50 || b.y > H + 50;
           const hitP1 = Math.hypot(b.x - players.p1.x, b.y - players.p1.y) < players.p1.r + b.r;
           const hitP2 = Math.hypot(b.x - players.p2.x, b.y - players.p2.y) < players.p2.r + b.r;
-
-          if (hitP1 || hitP2) {
-            explode(b);
-            projectiles.splice(i, 1);
-          } else if (hitGround) {
-            if (b.bounce > 0) {
-              b.bounce--;
-              carveTerrain(b.x, b.y, Math.max(8, b.blast * 0.25), true);
-              escapeTerrainUp(b, 12);
-              const bounceScale = b.isSub ? 0.62 : 0.72;
-              b.vy = -Math.max(3.5, Math.abs(b.vy) * bounceScale);
-              b.vx *= b.isSub ? 0.72 : 0.85;
-              if (b.isSub) b.vx += (Math.random() - 0.5) * 1.4;
-              explosions.push({ x: b.x, y: b.y, r: 5, maxR: Math.max(14, b.blast * 0.35), alpha: 0.7 });
-            } else if (b.pierce > 0) {
-              b.pierce--;
-              carveTerrain(b.x, b.y, Math.max(12, b.blast * 0.42), true);
-              b.y += Math.max(6, b.r + 2);
-              b.vy = Math.max(3.5, b.vy * 0.9);
-              explosions.push({ x: b.x, y: b.y, r: 6, maxR: Math.max(18, b.blast * 0.4), alpha: 0.55 });
-            } else {
-              explode(b);
-              projectiles.splice(i, 1);
-            }
-          } else if (out) {
-            projectiles.splice(i, 1);
-          }
+          if (hitP1 || hitP2) { explode(b); projectiles.splice(i, 1); }
+          else if (hitGround) {
+            if (b.bounce > 0) { b.bounce--; carveTerrain(b.x, b.y, Math.max(8, b.blast * 0.25), true); escapeTerrainUp(b, 12); b.vy = -Math.max(3.5, Math.abs(b.vy) * (b.isSub ? 0.62 : 0.72)); b.vx *= b.isSub ? 0.72 : 0.85; explosions.push({ x: b.x, y: b.y, r: 5, maxR: Math.max(14, b.blast * 0.35), alpha: 0.7 }); }
+            else if (b.pierce > 0) { b.pierce--; carveTerrain(b.x, b.y, Math.max(12, b.blast * 0.42), true); b.y += Math.max(6, b.r + 2); b.vy = Math.max(3.5, b.vy * 0.9); explosions.push({ x: b.x, y: b.y, r: 6, maxR: Math.max(18, b.blast * 0.4), alpha: 0.55 }); }
+            else { explode(b); projectiles.splice(i, 1); }
+          } else if (out) projectiles.splice(i, 1);
         }
-        if (projectiles.length === 0 && phase === "flying") {
-          setTimeout(afterShotSettled, 450);
-        }
+        if (projectiles.length === 0 && phase === "flying") setTimeout(afterShotSettled, 450);
       }
-
-      if (terrainDirty) {
-        syncTerrainPixels();
-        terrainDirty = false;
-      }
-
-      for (let i = explosions.length - 1; i >= 0; i--) {
-        const ex = explosions[i];
-        ex.r += (ex.maxR - ex.r) * 0.22;
-        ex.alpha -= 0.04;
-        if (ex.alpha <= 0) explosions.splice(i, 1);
-      }
+      if (terrainDirty) { syncTerrainPixels(); terrainDirty = false; }
+      for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].r += (explosions[i].maxR - explosions[i].r) * 0.22; explosions[i].alpha -= 0.04; if (explosions[i].alpha <= 0) explosions.splice(i, 1); }
     }
 
     function drawMeter(x, y, w, h, val, maxVal, fillColor, label) {
       const ratio = Math.max(0, Math.min(1, val / Math.max(1, maxVal)));
-      ctx.fillStyle = "#222938";
-      ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = fillColor;
-      ctx.fillRect(x, y, ratio * w, h);
-      ctx.strokeStyle = "#4d5975";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(x, y, w, h);
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 12px system-ui";
-      ctx.textAlign = "left";
-      ctx.fillText(label, x + 8, y + h - 4);
+      ctx.fillStyle = "#222938"; ctx.fillRect(x, y, w, h); ctx.fillStyle = fillColor; ctx.fillRect(x, y, ratio * w, h);
+      ctx.strokeStyle = "#4d5975"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui"; ctx.textAlign = "left"; ctx.fillText(label, x + 8, y + h - 4);
     }
 
     function draw() {
-      ctx.clearRect(0, 0, W, H);
-      ctx.drawImage(terrainCanvas, 0, 0);
-
+      ctx.clearRect(0, 0, W, H); ctx.drawImage(terrainCanvas, 0, 0);
       if (isMyTurn()) {
-        const shooter = players[mySlot() || "p1"];
-        const rad = (angleDeg * Math.PI) / 180;
-        const len = 36 + power * 0.65;
-        ctx.strokeStyle = "#ffd166";
-        ctx.lineWidth = 3;
-        ctx.setLineDash([6, 5]);
-        ctx.beginPath();
-        ctx.moveTo(shooter.x, shooter.y);
-        ctx.lineTo(shooter.x + Math.cos(rad) * len, shooter.y - Math.sin(rad) * len);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        const shooter = players[mySlot() || "p1"], rad = (angleDeg * Math.PI) / 180, len = 36 + power * 0.65;
+        ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 3; ctx.setLineDash([6, 5]); ctx.beginPath();
+        ctx.moveTo(shooter.x, shooter.y); ctx.lineTo(shooter.x + Math.cos(rad) * len, shooter.y - Math.sin(rad) * len);
+        ctx.stroke(); ctx.setLineDash([]);
       }
-
-      for (const p of [players.p1, players.p2]) {
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-
-      for (const b of projectiles) {
-        ctx.fillStyle = (!b.isSub && b.homingStacks > 0) ? "#c084fc" : (b.bounce > 0 ? "#7ef9ff" : (b.isSub ? "#ffe8a3" : "#ffd166"));
-        ctx.beginPath();
-        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      for (const ex of explosions) {
-        ctx.fillStyle = `rgba(255, 190, 90, ${ex.alpha})`;
-        ctx.beginPath();
-        ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      for (const p of [players.p1, players.p2]) { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke(); }
+      for (const b of projectiles) { ctx.fillStyle = (!b.isSub && b.homingStacks > 0) ? "#c084fc" : (b.bounce > 0 ? "#7ef9ff" : (b.isSub ? "#ffe8a3" : "#ffd166")); ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); }
+      for (const ex of explosions) { ctx.fillStyle = `rgba(255, 190, 90, ${ex.alpha})`; ctx.beginPath(); ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2); ctx.fill(); }
 
       drawMeter(24, 16, 250, 18, players.p1.hp, players.p1.maxHp, "#4ea8de", `P1 HP ${Math.ceil(players.p1.hp)}/${players.p1.maxHp}`);
       drawMeter(24, 40, 250, 14, moveLeft, moveMax, "#5eead4", `이동 ${Math.round(moveLeft)}/${Math.round(moveMax)}`);
       drawMeter(W - 274, 16, 250, 18, players.p2.hp, players.p2.maxHp, "#f28482", `${mode === "practice" ? "더미" : "P2"} HP ${Math.ceil(players.p2.hp)}/${players.p2.maxHp}`);
 
-      ctx.fillStyle = "#ffd166";
-      ctx.font = "bold 17px system-ui";
-      ctx.textAlign = "center";
-      const windStr = `${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)}`;
-      ctx.fillText(`R${round} (${scores.p1}:${scores.p2}) · ${currentTerrainPreset.name} · ${shotsInCycle + 1}/2샷 | ${windStr} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
+      ctx.fillStyle = "#ffd166"; ctx.font = "bold 17px system-ui"; ctx.textAlign = "center";
+      ctx.fillText(`R${round} (${scores.p1}:${scores.p2}) · ${currentTerrainPreset.name} · ${shotsInCycle + 1}/2샷 | ${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
 
-      const pBarW = 340;
-      const pBarH = 18;
-      const pBarX = (W - pBarW) / 2;
-      const pBarY = H - 32;
-      const pRatio = (power - 25) / 75;
-      ctx.fillStyle = "rgba(15, 20, 30, 0.85)";
-      ctx.fillRect(pBarX - 4, pBarY - 4, pBarW + 8, pBarH + 8);
-      ctx.fillStyle = "#222938";
-      ctx.fillRect(pBarX, pBarY, pBarW, pBarH);
+      const pBarW = 340, pBarH = 18, pBarX = (W - pBarW) / 2, pBarY = H - 32, pRatio = (power - 25) / 75;
+      ctx.fillStyle = "rgba(15, 20, 30, 0.85)"; ctx.fillRect(pBarX - 4, pBarY - 4, pBarW + 8, pBarH + 8);
+      ctx.fillStyle = "#222938"; ctx.fillRect(pBarX, pBarY, pBarW, pBarH);
       const grad = ctx.createLinearGradient(pBarX, 0, pBarX + pBarW, 0);
-      grad.addColorStop(0, "#5eead4");
-      grad.addColorStop(0.6, "#ffd166");
-      grad.addColorStop(1, "#ff6b6b");
-      ctx.fillStyle = grad;
-      ctx.fillRect(pBarX, pBarY, Math.max(0, Math.min(1, pRatio)) * pBarW, pBarH);
-      ctx.strokeStyle = "#cbd5e1";
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(pBarX, pBarY, pBarW, pBarH);
-      ctx.fillStyle = "#fff";
-      ctx.font = "bold 12px system-ui";
-      ctx.fillText(`파워 ${Math.round(power)}%  (Q / E)`, W / 2, pBarY + 13);
+      grad.addColorStop(0, "#5eead4"); grad.addColorStop(0.6, "#ffd166"); grad.addColorStop(1, "#ff6b6b");
+      ctx.fillStyle = grad; ctx.fillRect(pBarX, pBarY, Math.max(0, Math.min(1, pRatio)) * pBarW, pBarH);
+      ctx.strokeStyle = "#cbd5e1"; ctx.lineWidth = 1.5; ctx.strokeRect(pBarX, pBarY, pBarW, pBarH);
+      ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui"; ctx.fillText(`파워 ${Math.round(power)}%  (Q / E)`, W / 2, pBarY + 13);
       ctx.textAlign = "left";
     }
 
-    applyTerrainPreset(0, false);
-    placePlayersOnTerrain();
-    renderSkills();
-    updateRoleUI();
-    updateNormalSubButtons();
-    (function loop() {
-      update();
-      draw();
-      requestAnimationFrame(loop);
-    })();
+    applyTerrainPreset(0, false); placePlayersOnTerrain(); renderSkills(); updateRoleUI(); updateNormalSubButtons();
+    (function loop() { update(); draw(); requestAnimationFrame(loop); })();
   </script>
 </body>
 </html>
