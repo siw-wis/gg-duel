@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2인 온라인 대전</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0; display: grid; place-items: center; min-height: 100vh; gap: 12px; }
+    .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    canvas { background: #1b1f2a; border: 1px solid #333; border-radius: 8px; }
+    input, button { padding: 8px 12px; border-radius: 6px; border: 1px solid #444; background: #222; color: #fff; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <button id="hostBtn" type="button">방 만들기</button>
+    <input id="roomInput" placeholder="친구 방 코드 입력" />
+    <button id="joinBtn" type="button">참가</button>
+    <span id="status">대기 중</span>
+  </div>
+  <canvas id="canvas" width="800" height="420"></canvas>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const statusEl = document.getElementById("status");
+    const hostBtn = document.getElementById("hostBtn");
+    const joinBtn = document.getElementById("joinBtn");
+    const roomInput = document.getElementById("roomInput");
+
+    let peer, conn;
+    const keys = {};
+
+    const players = {
+      me: { x: 140, y: 210, hp: 100, color: "#4ea8de" },
+      opp: { x: 660, y: 210, hp: 100, color: "#f28482" },
+    };
+    const bullets = [];
+
+    function setupConn(c) {
+      conn = c;
+      conn.on("open", () => {
+        statusEl.textContent = "연결됨! WASD 이동, Space 발사";
+      });
+      conn.on("data", (msg) => {
+        if (msg.type === "pos") {
+          players.opp.x = canvas.width - msg.x;
+          players.opp.y = msg.y;
+        } else if (msg.type === "shoot") {
+          bullets.push({ x: canvas.width - msg.x, y: msg.y, vx: -msg.vx, owner: "opp" });
+        } else if (msg.type === "hit") {
+          players.me.hp = Math.max(0, players.me.hp - 10);
+        }
+      });
+      conn.on("error", (err) => {
+        statusEl.textContent = `연결 오류: ${err.type || err}`;
+      });
+    }
+
+    hostBtn.onclick = () => {
+      peer = new Peer();
+      peer.on("open", (id) => {
+        roomInput.value = id;
+        statusEl.textContent = `방 코드: ${id} (친구에게 공유)`;
+      });
+      peer.on("connection", setupConn);
+    };
+
+    joinBtn.onclick = () => {
+      const code = roomInput.value.trim();
+      if (!code) return;
+      peer = new Peer();
+      peer.on("open", () => {
+        const c = peer.connect(code);
+        setupConn(c);
+      });
+    };
+
+    window.addEventListener("keydown", (e) => {
+      if (document.activeElement === roomInput) return;
+      keys[e.code] = true;
+      if (e.code === "Space" && conn?.open) {
+        e.preventDefault();
+        const vx = 9;
+        bullets.push({ x: players.me.x + 20, y: players.me.y, vx, owner: "me" });
+        conn.send({ type: "shoot", x: players.me.x + 20, y: players.me.y, vx });
+      }
+    });
+    window.addEventListener("keyup", (e) => (keys[e.code] = false));
+
+    function update() {
+      const speed = 4;
+      if (keys["KeyW"]) players.me.y -= speed;
+      if (keys["KeyS"]) players.me.y += speed;
+      if (keys["KeyA"]) players.me.x -= speed;
+      if (keys["KeyD"]) players.me.x += speed;
+
+      players.me.x = Math.max(30, Math.min(canvas.width / 2 - 20, players.me.x));
+      players.me.y = Math.max(30, Math.min(canvas.height - 30, players.me.y));
+
+      if (conn?.open) {
+        conn.send({ type: "pos", x: players.me.x, y: players.me.y });
+      }
+
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.vx;
+        if (b.owner === "me" && Math.hypot(b.x - players.opp.x, b.y - players.opp.y) < 22) {
+          conn?.open && conn.send({ type: "hit" });
+          players.opp.hp = Math.max(0, players.opp.hp - 10);
+          bullets.splice(i, 1);
+          continue;
+        }
+        if (b.x < 0 || b.x > canvas.width) bullets.splice(i, 1);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = "#333";
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2, 0);
+      ctx.lineTo(canvas.width / 2, canvas.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const p of [players.me, players.opp]) {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "#ffd166";
+      for (const b of bullets) {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "#fff";
+      ctx.font = "14px system-ui";
+      ctx.fillText(`내 HP: ${players.me.hp}`, 20, 26);
+      ctx.fillText(`상대 HP: ${players.opp.hp}`, canvas.width - 110, 26);
+    }
+
+    (function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
