@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2인 온라인 포트리스 - 훈련장 스킬선택 · 1대1 동기화</title>
+  <title>2인 온라인 포트리스 - 타격 판정 수정</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -340,20 +340,19 @@
       return {
         maxHp: BASE_HP, dmgBonus: 0, blastBonus: 0, moveBonus: 0, windResist: 1,
         extraShots: 0, homingStacks: 0, pierce: 0, bounce: 0, cluster: 0,
-        shield: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, domeHp: 0, regen: 0,
+        armorPct: 0, reflectPct: 0, evadeChance: 0, domeHp: 0, domeMaxHp: 0, regen: 0,
         shieldPierce: false, poisonStacks: 0, ironDomeCharges: 0,
       };
     }
 
     const SKILL_POOL = [
-      { id: "shieldPierce", name: "방어막 관통 [5%]", weight: 0.05, desc: "실드·돔을 뚫고 HP에 직접 피해", apply: (s) => s.shieldPierce = true },
+      { id: "shieldPierce", name: "방어막 관통 [5%]", weight: 0.05, desc: "방어막을 뚫고 HP에 직접 피해", apply: (s) => s.shieldPierce = true },
       { id: "poison", name: "맹독 탄두 [5%]", weight: 0.05, desc: "피격 시 3턴간 독 도트딜 (턴당 26)", apply: (s) => s.poisonStacks += 1 },
       { id: "ironDome", name: "아이언 돔 [5%]", weight: 0.05, desc: "접근하는 포탄 3발 공중 요격", apply: (s) => s.ironDomeCharges += 3 },
-      { id: "shield", name: "에너지 실드", weight: 1, desc: "보호막 +90 (피해 우선 흡수)", apply: (s) => s.shield += 90 },
       { id: "armor", name: "반응 장갑", weight: 1, desc: "받는 피해 18% 감소", apply: (s) => s.armorPct = Math.min(0.65, s.armorPct + 0.18) },
       { id: "reflect", name: "반사 코팅", weight: 1, desc: "피격 시 피해의 10% 반사 (최대 30%)", apply: (s) => s.reflectPct = Math.min(0.30, s.reflectPct + 0.10) },
       { id: "evade", name: "회피 부스터", weight: 0.85, desc: "피격 시 20% 확률로 완전 회피", apply: (s) => s.evadeChance = Math.min(0.6, s.evadeChance + 0.20) },
-      { id: "dome", name: "방어막 돔", weight: 1, desc: "주변 돔 보호막 +120 내구도", apply: (s) => s.domeHp += 120 },
+      { id: "dome", name: "방어막 돔", weight: 1, desc: "주변 방어막 +120 내구도", apply: (s) => { s.domeHp += 120; s.domeMaxHp += 120; } },
       { id: "heal", name: "긴급 수리", weight: 1.1, desc: "즉시 HP +130 회복 & 턴당 +18 재생", apply: (s) => s.regen += 18 },
       { id: "homing", name: "유도 탄두", weight: 0.3, desc: "궤도가 살짝 휘는 유도", apply: (s) => s.homingStacks += 1 },
       { id: "pierce", name: "지형 관통", weight: 1, desc: "포탄·파편이 땅을 1회 뚫음", apply: (s) => s.pierce += 1 },
@@ -396,8 +395,8 @@
     const keys = {};
 
     const players = {
-      p1: { x: 200, y: 200, vy: 0, hp: BASE_HP, maxHp: BASE_HP, shield: 0, domeHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0, r: PLAYER_R, color: "#4ea8de", aimDeg: 45 },
-      p2: { x: W - 200, y: 200, vy: 0, hp: BASE_HP, maxHp: BASE_HP, shield: 0, domeHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0, r: PLAYER_R, color: "#f28482", aimDeg: 135 },
+      p1: { x: 200, y: 200, vy: 0, hp: BASE_HP, maxHp: BASE_HP, domeHp: 0, domeMaxHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0, r: PLAYER_R, color: "#4ea8de", aimDeg: 45 },
+      p2: { x: W - 200, y: 200, vy: 0, hp: BASE_HP, maxHp: BASE_HP, domeHp: 0, domeMaxHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0, r: PLAYER_R, color: "#f28482", aimDeg: 135 },
     };
     const projectiles = [], explosions = [], muzzleFlashes = [], shotTrails = [], floatingTexts = [];
 
@@ -408,8 +407,8 @@
       myStats = defaultStats();
       pickedCounts = {};
       renderSkills();
-      players.p1 = { ...players.p1, hp: BASE_HP, maxHp: BASE_HP, shield: 0, domeHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0 };
-      players.p2 = { ...players.p2, hp: BASE_HP, maxHp: BASE_HP, shield: 0, domeHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0 };
+      players.p1 = { ...players.p1, hp: BASE_HP, maxHp: BASE_HP, domeHp: 0, domeMaxHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0 };
+      players.p2 = { ...players.p2, hp: BASE_HP, maxHp: BASE_HP, domeHp: 0, domeMaxHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 0, poisonTurns: 0, poisonDmg: 0 };
     }
 
     function rollStarterSlot() { return Math.random() < 0.5 ? "p1" : "p2"; }
@@ -460,7 +459,9 @@
       p.maxHp = myStats.maxHp;
       if (sk.id === "heal") p.hp = Math.min(p.maxHp, p.hp + 130);
       else if (sk.id === "hp") p.hp = Math.min(p.maxHp, p.hp + 100);
-      p.shield = myStats.shield; p.domeHp = myStats.domeHp; p.armorPct = myStats.armorPct;
+      p.domeHp = myStats.domeHp;
+      p.domeMaxHp = Math.max(myStats.domeMaxHp, p.domeHp);
+      p.armorPct = myStats.armorPct;
       p.reflectPct = myStats.reflectPct; p.evadeChance = myStats.evadeChance; p.ironDomeCharges = myStats.ironDomeCharges;
       resetTurnMove();
       pushFloatingText(p.x, p.y - 34, `${sk.name} 적용!`, "#ffd166");
@@ -475,9 +476,9 @@
     };
 
     resetDummyBtn.onclick = () => {
-      players.p2 = { ...players.p2, hp: BASE_HP, maxHp: BASE_HP, shield: 0, domeHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 3, poisonTurns: 0, poisonDmg: 0 };
+      players.p2 = { ...players.p2, hp: BASE_HP, maxHp: BASE_HP, domeHp: 120, domeMaxHp: 120, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 3, poisonTurns: 0, poisonDmg: 0 };
       players.p1.hp = players.p1.maxHp;
-      pushFloatingText(players.p2.x, players.p2.y - 32, "더미 복구 (돔3)", "#7ef9ff");
+      pushFloatingText(players.p2.x, players.p2.y - 32, "더미 복구 (방어막120 / 요격3)", "#7ef9ff");
     };
 
     clearSkillsBtn.onclick = () => {
@@ -575,6 +576,18 @@
       }
     }
 
+    function broadcastDefenseAll() {
+      for (const s of ["p1", "p2"]) {
+        const p = players[s];
+        broadcastToAll({
+          type: "worldDefense", slot: s,
+          hp: p.hp, maxHp: p.maxHp, domeHp: p.domeHp, domeMaxHp: p.domeMaxHp,
+          armorPct: p.armorPct, reflectPct: p.reflectPct, evadeChance: p.evadeChance,
+          ironDomeCharges: p.ironDomeCharges, poisonTurns: p.poisonTurns, poisonDmg: p.poisonDmg
+        }, null);
+      }
+    }
+
     function startRound(isNewMatch = false, presetIdx = null) {
       clearPickTimer(); clearSettleTimer();
       if (isNewMatch) { round = 1; cycleSeq = 0; scores = { p1: 0, p2: 0 }; terrainIndex = 0; resetRoundAbilities(); }
@@ -591,6 +604,8 @@
       if (mode === "practice") {
         rollWind();
         players.p2.ironDomeCharges = 3;
+        players.p2.domeHp = 120;
+        players.p2.domeMaxHp = 120;
         showTurnBanner("훈련장 · 무한 내 턴 (위에서 스킬 선택 가능)", 2400);
         statusEl.textContent = `훈련장 · ${currentTerrainPreset.name} (더미 턴 없음)`;
       } else if (isHost) {
@@ -604,12 +619,7 @@
     }
 
     function openTurnSkillPick(action = "cycleComplete", winnerSlot = null) {
-      if (mode === "practice") {
-        phase = "play";
-        activeSlot = "p1";
-        resetTurnMove();
-        return;
-      }
+      if (mode === "practice") { phase = "play"; activeSlot = "p1"; resetTurnMove(); return; }
       clearPickTimer(); clearSettleTimer();
       postPickAction = action; phase = "pick"; myPicked = false; oppPickedReady = false;
       pickDeadline = performance.now() + PICK_DURATION_MS; overlay.classList.add("show");
@@ -641,12 +651,7 @@
           changed = true;
         }
       }
-      if (changed && mode === "pvp" && isHost) {
-        for (const s of ["p1", "p2"]) {
-          const p = players[s];
-          broadcastToAll({ type: "worldDefense", slot: s, hp: p.hp, maxHp: p.maxHp, shield: p.shield, domeHp: p.domeHp, armorPct: p.armorPct, reflectPct: p.reflectPct, evadeChance: p.evadeChance, ironDomeCharges: p.ironDomeCharges, poisonTurns: p.poisonTurns, poisonDmg: p.poisonDmg }, null);
-        }
-      }
+      if (changed && mode === "pvp" && isHost) broadcastDefenseAll();
     }
 
     function applyCycleAdvance(nextWind, starterSlot = null) {
@@ -675,7 +680,7 @@
 
     function sendDefenseSync(slot) {
       const p = players[slot]; if (!p) return;
-      const payload = { type: "worldDefense", slot, hp: p.hp, maxHp: p.maxHp, shield: p.shield, domeHp: p.domeHp, armorPct: p.armorPct, reflectPct: p.reflectPct, evadeChance: p.evadeChance, ironDomeCharges: p.ironDomeCharges, poisonTurns: p.poisonTurns, poisonDmg: p.poisonDmg };
+      const payload = { type: "worldDefense", slot, hp: p.hp, maxHp: p.maxHp, domeHp: p.domeHp, domeMaxHp: p.domeMaxHp, armorPct: p.armorPct, reflectPct: p.reflectPct, evadeChance: p.evadeChance, ironDomeCharges: p.ironDomeCharges, poisonTurns: p.poisonTurns, poisonDmg: p.poisonDmg };
       if (isHost) broadcastToAll(payload, null);
       else if (hostConn?.open) { hostConn.send({ ...payload, peerId: myPeerId }); bumpNet("tx"); }
     }
@@ -703,10 +708,7 @@
     function afterShotSettled() {
       if (phase !== "flying") return;
       if (mode === "practice") {
-        activeSlot = "p1";
-        shotsInCycle = 0;
-        resetTurnMove();
-        phase = "play";
+        activeSlot = "p1"; shotsInCycle = 0; resetTurnMove(); phase = "play";
         statusEl.textContent = `훈련장 · 계속 발사 가능 (Space)`;
         return;
       }
@@ -726,12 +728,6 @@
       statusEl.textContent = isMyTurn() ? `내 턴(${mySlot().toUpperCase()})!` : `상대 턴(${activeSlot.toUpperCase()})!`;
     }
 
-    function sendAction(data) {
-      if (mode !== "pvp") return;
-      if (isHost) broadcastToAll(data, null);
-      else if (hostConn?.open) { try { hostConn.send({ ...data, peerId: myPeerId }); bumpNet("tx"); } catch (_) {} }
-    }
-
     function applyRemotePos(slot, x, y, aimDeg = null) {
       const p = players[slot]; if (!p) return;
       p.x = Math.max(24, Math.min(W - 24, x));
@@ -742,20 +738,23 @@
     }
 
     function applyDamageWithDefenses(targetSlot, rawDmg, attackerSlot, shieldPierce = false, poisonStacks = 0) {
-      const target = players[targetSlot]; if (!target) return { evaded: false };
+      const target = players[targetSlot]; if (!target) return { evaded: false, dealt: 0 };
       if (target.evadeChance > 0 && Math.random() < target.evadeChance) {
         pushFloatingText(target.x, target.y - 26, "회피!", "#7ef9ff");
-        return { evaded: true };
+        return { evaded: true, dealt: 0 };
       }
-      let dmg = Math.max(0, rawDmg * (1 - (target.armorPct || 0)));
-      if (!shieldPierce) {
-        if (target.domeHp > 0) { const absorbed = Math.min(target.domeHp, dmg); target.domeHp -= absorbed; dmg -= absorbed; }
-        if (target.shield > 0 && dmg > 0) { const absorbed = Math.min(target.shield, dmg); target.shield -= absorbed; dmg -= absorbed; }
-      } else {
+      let dmg = Math.max(1, rawDmg * (1 - (target.armorPct || 0)));
+      if (!shieldPierce && target.domeHp > 0) {
+        const absorbed = Math.min(target.domeHp, dmg);
+        target.domeHp -= absorbed;
+        dmg -= absorbed;
+      } else if (shieldPierce) {
         pushFloatingText(target.x, target.y - 44, "방어막 관통!", "#ff6b6b");
       }
-      target.hp = Math.max(0, target.hp - dmg);
-      if (poisonStacks > 0) {
+      const dealt = Math.round(dmg);
+      target.hp = Math.max(0, target.hp - dealt);
+      if (dealt > 0) pushFloatingText(target.x, target.y - 24, `-${dealt}`, "#ff8787");
+      if (poisonStacks > 0 && targetSlot !== attackerSlot) {
         target.poisonTurns = Math.max(target.poisonTurns, 3);
         target.poisonDmg = Math.max(target.poisonDmg, poisonStacks * 26);
         pushFloatingText(target.x, target.y - 58, "독 감염!", "#4ade80");
@@ -765,7 +764,7 @@
         players[attackerSlot].hp = Math.max(0, players[attackerSlot].hp - refDmg);
         pushFloatingText(players[attackerSlot].x, players[attackerSlot].y - 26, `반사 -${refDmg}`, "#f472b6");
       }
-      return { evaded: false };
+      return { evaded: false, dealt };
     }
 
     function handleHostMessage(senderConn, senderPid, msg) {
@@ -785,33 +784,15 @@
         broadcastToAll({ type: "worldPos", slot: "p2", x: players.p2.x, y: players.p2.y, aimDeg: players.p2.aimDeg }, senderConn);
       } else if (msg.type === "worldDefense") {
         const slot = msg.slot || "p2";
-        if (players[slot]) Object.assign(players[slot], { hp: msg.hp, maxHp: msg.maxHp, shield: msg.shield, domeHp: msg.domeHp, armorPct: msg.armorPct, reflectPct: Math.min(0.30, msg.reflectPct || 0), evadeChance: msg.evadeChance, ironDomeCharges: msg.ironDomeCharges || 0, poisonTurns: msg.poisonTurns || 0, poisonDmg: msg.poisonDmg || 0 });
+        if (players[slot]) Object.assign(players[slot], { hp: msg.hp, maxHp: msg.maxHp, domeHp: msg.domeHp || 0, domeMaxHp: msg.domeMaxHp || 0, armorPct: msg.armorPct, reflectPct: Math.min(0.30, msg.reflectPct || 0), evadeChance: msg.evadeChance, ironDomeCharges: msg.ironDomeCharges || 0, poisonTurns: msg.poisonTurns || 0, poisonDmg: msg.poisonDmg || 0 });
         broadcastToAll(msg, senderConn);
       } else if (msg.type === "fire") {
         clearSettleTimer(); clearPickTimer(); overlay.classList.remove("show"); phase = "flying";
         if (typeof msg.aimDeg === "number") players.p2.aimDeg = msg.aimDeg;
         const normalizedShots = (msg.shots || []).map((b) => ({ ...b, ownerSlot: "p2", age: 0 }));
-        addShots(normalizedShots, "p2", false, players.p2.aimDeg);
+        // 호스트는 권위 판정을 위해 isAuthor=true로 탄환 추가
+        addShots(normalizedShots, "p2", true, players.p2.aimDeg);
         broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, senderConn);
-      } else if (msg.type === "carve") {
-        carveTerrain(msg.x, msg.y, msg.radius, false);
-        explosions.push({ x: msg.x, y: msg.y, r: 8, maxR: msg.radius || 48, alpha: 1 });
-        broadcastToAll({ type: "worldCarve", x: msg.x, y: msg.y, radius: msg.radius }, senderConn);
-      } else if (msg.type === "hit") {
-        if (phase === "pick") return;
-        const res = applyDamageWithDefenses(msg.targetSlot, msg.dmg, msg.attackerSlot, Boolean(msg.shieldPierce), msg.poisonStacks || 0);
-        if (res.evaded) {
-          statusEl.textContent = `${msg.targetSlot.toUpperCase()} 회피!`;
-          broadcastToAll({ type: "worldNotice", slot: msg.targetSlot, text: "회피!", color: "#7ef9ff" }, null);
-        }
-        for (const s of ["p1", "p2"]) {
-          const p = players[s];
-          broadcastToAll({ type: "worldDefense", slot: s, hp: p.hp, maxHp: p.maxHp, shield: p.shield, domeHp: p.domeHp, armorPct: p.armorPct, reflectPct: p.reflectPct, evadeChance: p.evadeChance, ironDomeCharges: p.ironDomeCharges, poisonTurns: p.poisonTurns, poisonDmg: p.poisonDmg }, null);
-        }
-        if (players.p1.hp <= 0 || players.p2.hp <= 0) {
-          const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
-          scores[winnerSlot]++; broadcastToAll({ type: "roundEndPick", winnerSlot, scores, cycleSeq }, null); openTurnSkillPick("nextRound", winnerSlot);
-        }
       } else if (msg.type === "pickedReady") {
         oppPickedReady = true;
         if (myPicked && phase === "pick") finishPickPhase();
@@ -853,7 +834,11 @@
       else if (msg.type === "worldPos") applyRemotePos(msg.slot, msg.x, msg.y, msg.aimDeg);
       else if (msg.type === "worldDefense") {
         const slot = msg.slot;
-        if (players[slot]) Object.assign(players[slot], { hp: msg.hp, maxHp: msg.maxHp, shield: msg.shield, domeHp: msg.domeHp, armorPct: msg.armorPct, reflectPct: Math.min(0.30, msg.reflectPct || 0), evadeChance: msg.evadeChance, ironDomeCharges: msg.ironDomeCharges || 0, poisonTurns: msg.poisonTurns || 0, poisonDmg: msg.poisonDmg || 0 });
+        if (players[slot]) {
+          const prevHp = players[slot].hp;
+          Object.assign(players[slot], { hp: msg.hp, maxHp: msg.maxHp, domeHp: msg.domeHp || 0, domeMaxHp: msg.domeMaxHp || 0, armorPct: msg.armorPct, reflectPct: Math.min(0.30, msg.reflectPct || 0), evadeChance: msg.evadeChance, ironDomeCharges: msg.ironDomeCharges || 0, poisonTurns: msg.poisonTurns || 0, poisonDmg: msg.poisonDmg || 0 });
+          if (msg.hp < prevHp) pushFloatingText(players[slot].x, players[slot].y - 24, `-${Math.round(prevHp - msg.hp)}`, "#ff8787");
+        }
       } else if (msg.type === "worldCarve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
         explosions.push({ x: msg.x, y: msg.y, r: 8, maxR: msg.radius || 48, alpha: 1 });
@@ -956,9 +941,8 @@
       }
       if (subShots.length) {
         addShots(subShots, b.ownerSlot, true, players[b.ownerSlot]?.aimDeg ?? angleDeg);
-        if (mode === "pvp") {
-          if (isHost) broadcastToAll({ type: "worldFire", slot: b.ownerSlot, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }, null);
-          else if (hostConn?.open) { hostConn.send({ type: "fire", peerId: myPeerId, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }); bumpNet("tx"); }
+        if (mode === "pvp" && isHost) {
+          broadcastToAll({ type: "worldFire", slot: b.ownerSlot, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }, null);
         }
       }
     }
@@ -975,21 +959,34 @@
       explosions.push({ x: b.x, y: b.y, r: 10, maxR: b.blast, alpha: 1 });
       if (b.isRemoteVisual) return;
       spawnCluster(b);
-      const author = b.ownerSlot || mySlot() || "p1";
-      if (myRole() === "player" || mode === "practice") {
-        if (mode === "pvp") sendAction({ type: "carve", x: b.x, y: b.y, radius: b.blast });
-        for (const targetSlot of ["p1", "p2"]) {
-          const target = players[targetSlot], dist = Math.hypot(target.x - b.x, target.y - b.y);
-          if (dist < b.blast + target.r + 12) {
-            const rawDmg = Math.max(12, Math.round(b.dmg * (targetSlot === author ? 0.4 : 1) * (1 - dist / (b.blast + target.r + 45))));
-            const pStacks = targetSlot === author ? 0 : (b.poisonStacks || 0);
-            if (mode === "pvp") sendAction({ type: "hit", targetSlot, dmg: rawDmg, attackerSlot: author, shieldPierce: Boolean(b.shieldPierce), poisonStacks: pStacks });
-            else {
-              const res = applyDamageWithDefenses(targetSlot, rawDmg, author, Boolean(b.shieldPierce), pStacks);
-              if (res.evaded) statusEl.textContent = `${targetSlot.toUpperCase()} 회피!`;
-              if (players.p2.hp <= 0) players.p2.hp = BASE_HP;
-            }
+
+      const author = b.ownerSlot || "p1";
+      if (mode === "pvp" && !isHost) return; // 1대1 판정은 호스트가 단일 처리
+
+      if (mode === "pvp" && isHost) broadcastToAll({ type: "worldCarve", x: b.x, y: b.y, radius: b.blast }, null);
+
+      for (const targetSlot of ["p1", "p2"]) {
+        const target = players[targetSlot], dist = Math.hypot(target.x - b.x, target.y - b.y);
+        if (dist < b.blast + target.r + 16) {
+          const rawDmg = Math.max(14, Math.round(b.dmg * (targetSlot === author ? 0.35 : 1) * (1 - dist / (b.blast + target.r + 55))));
+          const res = applyDamageWithDefenses(targetSlot, rawDmg, author, Boolean(b.shieldPierce), b.poisonStacks || 0);
+          if (res.evaded && mode === "pvp" && isHost) {
+            broadcastToAll({ type: "worldNotice", slot: targetSlot, text: "회피!", color: "#7ef9ff" }, null);
           }
+          if (mode === "practice" && players.p2.hp <= 0) {
+            players.p2.hp = BASE_HP;
+            pushFloatingText(players.p2.x, players.p2.y - 44, "더미 HP 복구", "#7ef9ff");
+          }
+        }
+      }
+
+      if (mode === "pvp" && isHost) {
+        broadcastDefenseAll();
+        if (phase === "play" && (players.p1.hp <= 0 || players.p2.hp <= 0)) {
+          const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
+          scores[winnerSlot]++;
+          broadcastToAll({ type: "roundEndPick", winnerSlot, scores, cycleSeq }, null);
+          openTurnSkillPick("nextRound", winnerSlot);
         }
       }
     }
@@ -1047,7 +1044,7 @@
             target.ironDomeCharges--;
             explosions.push({ x: b.x, y: b.y, r: 14, maxR: 42, alpha: 0.95 });
             pushFloatingText(b.x, b.y - 16, "아이언 돔 요격!", "#7ef9ff");
-            if (mode === "pvp") sendDefenseSync(oppSlot);
+            if (mode === "pvp" && isHost) broadcastDefenseAll();
             projectiles.splice(i, 1);
             continue;
           }
@@ -1056,8 +1053,8 @@
           if (trail) { trail.points.push({ x: b.x, y: b.y }); if (trail.points.length > 26) trail.points.shift(); }
 
           const hitGround = isSolidAt(b.x, b.y), out = b.x < -50 || b.x > W + 50 || b.y > H + 50;
-          const hitP1 = Math.hypot(b.x - players.p1.x, b.y - players.p1.y) < players.p1.r + b.r + 4;
-          const hitP2 = Math.hypot(b.x - players.p2.x, b.y - players.p2.y) < players.p2.r + b.r + 4;
+          const hitP1 = Math.hypot(b.x - players.p1.x, b.y - players.p1.y) < players.p1.r + b.r + 6;
+          const hitP2 = Math.hypot(b.x - players.p2.x, b.y - players.p2.y) < players.p2.r + b.r + 6;
           if (hitP1 || hitP2) { explode(b); projectiles.splice(i, 1); }
           else if (hitGround) {
             if (b.bounce > 0) { b.bounce--; carveTerrain(b.x, b.y, Math.max(8, b.blast * 0.25), false); escapeTerrainUp(b, 12); b.vy = -Math.max(3.5, Math.abs(b.vy) * (b.isSub ? 0.62 : 0.72)); b.vx *= b.isSub ? 0.72 : 0.85; explosions.push({ x: b.x, y: b.y, r: 5, maxR: Math.max(14, b.blast * 0.35), alpha: 0.7 }); }
@@ -1077,7 +1074,7 @@
     }
 
     function drawMeter(x, y, w, h, val, maxVal, fillColor, label) {
-      const ratio = Math.max(0, Math.min(1, val / Math.max(1, maxVal)));
+      const ratio = maxVal > 0 ? Math.max(0, Math.min(1, val / maxVal)) : 0;
       ctx.fillStyle = "#222938"; ctx.fillRect(x, y, w, h); ctx.fillStyle = fillColor; ctx.fillRect(x, y, ratio * w, h);
       ctx.strokeStyle = "#4d5975"; ctx.lineWidth = 1.5; ctx.strokeRect(x, y, w, h);
       ctx.fillStyle = "#fff"; ctx.font = "bold 12px system-ui"; ctx.textAlign = "left"; ctx.fillText(label, x + 8, y + h - 4);
@@ -1100,7 +1097,7 @@
           ctx.save(); ctx.strokeStyle = "rgba(126, 249, 255, 0.55)"; ctx.setLineDash([8, 6]); ctx.lineWidth = 2;
           ctx.beginPath(); ctx.arc(p.x, p.y, IRON_DOME_RADIUS, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
         }
-        if (p.domeHp > 0) { ctx.save(); ctx.strokeStyle = "rgba(126, 249, 255, 0.75)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 18, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
+        if (p.domeHp > 0) { ctx.save(); ctx.strokeStyle = "rgba(126, 249, 255, 0.85)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 18, 0, Math.PI * 2); ctx.stroke(); ctx.restore(); }
         const isActive = phase === "play" && activeSlot === slot;
         const rad = ((slot === mySlot() ? angleDeg : p.aimDeg) * Math.PI) / 180;
         const len = isActive ? 42 + power * 0.65 : 26;
@@ -1112,7 +1109,7 @@
       for (const mf of muzzleFlashes) { ctx.save(); ctx.globalAlpha = Math.max(0, mf.alpha); ctx.fillStyle = mf.color; ctx.beginPath(); ctx.arc(mf.x, mf.y, mf.r, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
       for (const p of [players.p1, players.p2]) {
         ctx.fillStyle = p.poisonTurns > 0 ? "#4ade80" : p.color; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = p.shield > 0 ? "#7ef9ff" : "#fff"; ctx.lineWidth = p.shield > 0 ? 3 : 2; ctx.stroke();
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
       }
       for (const b of projectiles) {
         ctx.fillStyle = b.shieldPierce ? "#ff6b6b" : ((b.poisonStacks || 0) > 0 ? "#4ade80" : ((!b.isSub && b.homingStacks > 0) ? "#c084fc" : (b.bounce > 0 ? "#7ef9ff" : (b.isSub ? "#ffe8a3" : "#ffd166"))));
@@ -1128,9 +1125,12 @@
         ctx.fillText(ft.text, ft.x, ft.y); ctx.restore();
       }
 
-      drawMeter(24, 16, 330, 18, players.p1.hp, players.p1.maxHp, "#4ea8de", `P1 HP ${Math.ceil(players.p1.hp)}/${players.p1.maxHp} · 실드${Math.round(players.p1.shield)} · 돔${players.p1.ironDomeCharges} · 독${players.p1.poisonTurns}`);
-      drawMeter(24, 40, 330, 14, moveLeft, moveMax, "#5eead4", `이동 ${Math.round(moveLeft)}/${Math.round(moveMax)}`);
-      drawMeter(W - 354, 16, 330, 18, players.p2.hp, players.p2.maxHp, "#f28482", `${mode === "practice" ? "더미" : "P2"} HP ${Math.ceil(players.p2.hp)}/${players.p2.maxHp} · 실드${Math.round(players.p2.shield)} · 돔${players.p2.ironDomeCharges} · 독${players.p2.poisonTurns}`);
+      drawMeter(24, 16, 330, 18, players.p1.hp, players.p1.maxHp, "#4ea8de", `P1 HP ${Math.ceil(players.p1.hp)}/${players.p1.maxHp} · 요격${players.p1.ironDomeCharges} · 독${players.p1.poisonTurns}`);
+      drawMeter(24, 38, 330, 14, players.p1.domeHp, Math.max(120, players.p1.domeMaxHp), "#7ef9ff", `방어막 ${Math.ceil(players.p1.domeHp)}/${Math.max(0, players.p1.domeMaxHp)}`);
+      drawMeter(24, 56, 330, 14, moveLeft, moveMax, "#5eead4", `이동 ${Math.round(moveLeft)}/${Math.round(moveMax)}`);
+
+      drawMeter(W - 354, 16, 330, 18, players.p2.hp, players.p2.maxHp, "#f28482", `${mode === "practice" ? "더미" : "P2"} HP ${Math.ceil(players.p2.hp)}/${players.p2.maxHp} · 요격${players.p2.ironDomeCharges} · 독${players.p2.poisonTurns}`);
+      drawMeter(W - 354, 38, 330, 14, players.p2.domeHp, Math.max(120, players.p2.domeMaxHp), "#7ef9ff", `방어막 ${Math.ceil(players.p2.domeHp)}/${Math.max(0, players.p2.domeMaxHp)}`);
 
       ctx.fillStyle = "#ffd166"; ctx.font = "bold 17px system-ui"; ctx.textAlign = "center";
       ctx.fillText(`R${round} (${scores.p1}:${scores.p2}) · ${currentTerrainPreset.name} · 턴:${activeSlot.toUpperCase()} (${mode === "practice" ? "무한" : `${shotsInCycle + 1}/2`}) | ${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
