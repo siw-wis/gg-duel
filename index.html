@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2인 온라인 포트리스 - 방어막관통 · 독도트딜 · 아이언돔</title>
+  <title>2인 온라인 포트리스 - P2 동기화 수정</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -339,17 +339,14 @@
     }
 
     const SKILL_POOL = [
-      // 5% 희귀 스킬 3종
       { id: "shieldPierce", name: "방어막 관통 [5%]", weight: 0.05, desc: "실드·돔을 뚫고 HP에 직접 피해", apply: (s) => s.shieldPierce = true },
       { id: "poison", name: "맹독 탄두 [5%]", weight: 0.05, desc: "피격 시 3턴간 독 도트딜 (턴당 26)", apply: (s) => s.poisonStacks += 1 },
       { id: "ironDome", name: "아이언 돔 [5%]", weight: 0.05, desc: "접근하는 포탄 3발 공중 요격", apply: (s) => s.ironDomeCharges += 3 },
-      // 방어/막기 스킬 5종
       { id: "shield", name: "에너지 실드", weight: 1, desc: "보호막 +90 (피해 우선 흡수)", apply: (s) => s.shield += 90 },
       { id: "armor", name: "반응 장갑", weight: 1, desc: "받는 피해 18% 감소", apply: (s) => s.armorPct = Math.min(0.65, s.armorPct + 0.18) },
       { id: "reflect", name: "반사 코팅", weight: 1, desc: "피격 시 피해의 10% 반사 (최대 30%)", apply: (s) => s.reflectPct = Math.min(0.30, s.reflectPct + 0.10) },
       { id: "evade", name: "회피 부스터", weight: 0.85, desc: "피격 시 20% 확률로 완전 회피", apply: (s) => s.evadeChance = Math.min(0.6, s.evadeChance + 0.20) },
       { id: "dome", name: "방어막 돔", weight: 1, desc: "주변 돔 보호막 +120 내구도", apply: (s) => s.domeHp += 120 },
-      // 회복 & 공격
       { id: "heal", name: "긴급 수리", weight: 1.1, desc: "즉시 HP +130 회복 & 턴당 +18 재생", apply: (s) => s.regen += 18 },
       { id: "homing", name: "유도 탄두", weight: 0.3, desc: "궤도가 살짝 휘는 유도", apply: (s) => s.homingStacks += 1 },
       { id: "pierce", name: "지형 관통", weight: 1, desc: "포탄·파편이 땅을 1회 뚫음", apply: (s) => s.pierce += 1 },
@@ -529,7 +526,7 @@
     function addShots(shots, slot, isAuthor, aimDeg = 45) {
       spawnMuzzleMotion(slot, shots, aimDeg);
       for (const b of (shots || [])) {
-        if (b.shotId && seenShots.has(b.shotId) && !isAuthor) continue;
+        if (b.shotId && seenShots.has(b.shotId)) continue;
         if (b.shotId) seenShots.add(b.shotId);
         projectiles.push({ ...b, ownerSlot: slot, isRemoteVisual: !isAuthor, age: 0 });
       }
@@ -751,7 +748,8 @@
         clearSettleTimer(); clearPickTimer(); overlay.classList.remove("show"); phase = "flying";
         if (typeof msg.aimDeg === "number") players.p2.aimDeg = msg.aimDeg;
         const normalizedShots = (msg.shots || []).map((b) => ({ ...b, ownerSlot: "p2", age: 0 }));
-        addShots(normalizedShots, "p2", false, players.p2.aimDeg);
+        for (const b of normalizedShots) if (b.shotId) seenShots.add(b.shotId);
+        spawnMuzzleMotion("p2", normalizedShots, players.p2.aimDeg);
         broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, null);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
@@ -821,7 +819,12 @@
         clearSettleTimer(); clearPickTimer(); overlay.classList.remove("show"); phase = "flying";
         const slot = msg.slot || "p1";
         if (typeof msg.aimDeg === "number") players[slot].aimDeg = msg.aimDeg;
-        addShots(msg.shots, slot, slot === mySlot(), players[slot].aimDeg);
+        if (slot === mySlot()) {
+          // 본인이 쏜 탄환은 이미 로컬에 존재하므로 중복 생성 방지
+          for (const b of (msg.shots || [])) if (b.shotId) seenShots.add(b.shotId);
+          return;
+        }
+        addShots(msg.shots, slot, false, players[slot].aimDeg);
       } else if (msg.type === "roundEndPick") { if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq; scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot); }
     }
 
@@ -856,9 +859,9 @@
     };
 
     function fireWeapon() {
-      if (phase === "pick" || phase === "wait") return;
-      if (phase === "flying" && projectiles.length > 0) return;
-      if (!isMyTurn() && !(phase === "flying" && projectiles.length === 0 && mySlot() !== null)) return;
+      if (phase !== "play") return;
+      if (projectiles.length > 0) return;
+      if (!isMyTurn()) return;
       clearSettleTimer();
       const slot = mySlot() || "p1", shooter = players[slot], rad = (angleDeg * Math.PI) / 180, speed = (power / 100) * 22;
       shooter.aimDeg = angleDeg;
@@ -928,8 +931,8 @@
       explosions.push({ x: b.x, y: b.y, r: 10, maxR: b.blast, alpha: 1 });
       if (b.isRemoteVisual) return;
       spawnCluster(b);
-      const author = mySlot() || "p1";
-      if (b.ownerSlot === author && (myRole() === "player" || mode === "practice")) {
+      const author = b.ownerSlot || mySlot() || "p1";
+      if (myRole() === "player" || mode === "practice") {
         sendAction({ type: "carve", x: b.x, y: b.y, radius: b.blast });
         for (const targetSlot of ["p1", "p2"]) {
           const target = players[targetSlot], dist = Math.hypot(target.x - b.x, target.y - b.y);
@@ -998,7 +1001,6 @@
           }
           b.x += b.vx; b.y += b.vy;
 
-          // 아이언 돔 요격 판정
           if (!b.isRemoteVisual && target.ironDomeCharges > 0 && Math.hypot(b.x - target.x, b.y - target.y) <= IRON_DOME_RADIUS) {
             target.ironDomeCharges--;
             explosions.push({ x: b.x, y: b.y, r: 14, maxR: 42, alpha: 0.95 });
