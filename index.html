@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2인 온라인 포트리스 - P2 동기화 수정</title>
+  <title>2인 온라인 포트리스 - 방어막관통 · 독도트딜 · 아이언돔</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -748,9 +748,8 @@
         clearSettleTimer(); clearPickTimer(); overlay.classList.remove("show"); phase = "flying";
         if (typeof msg.aimDeg === "number") players.p2.aimDeg = msg.aimDeg;
         const normalizedShots = (msg.shots || []).map((b) => ({ ...b, ownerSlot: "p2", age: 0 }));
-        for (const b of normalizedShots) if (b.shotId) seenShots.add(b.shotId);
-        spawnMuzzleMotion("p2", normalizedShots, players.p2.aimDeg);
-        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, null);
+        addShots(normalizedShots, "p2", false, players.p2.aimDeg);
+        broadcastToAll({ type: "worldFire", slot: "p2", shots: normalizedShots, aimDeg: players.p2.aimDeg, isSubBatch: Boolean(msg.isSubBatch) }, senderConn);
       } else if (msg.type === "carve") {
         carveTerrain(msg.x, msg.y, msg.radius, false);
         explosions.push({ x: msg.x, y: msg.y, r: 8, maxR: msg.radius || 48, alpha: 1 });
@@ -820,7 +819,6 @@
         const slot = msg.slot || "p1";
         if (typeof msg.aimDeg === "number") players[slot].aimDeg = msg.aimDeg;
         if (slot === mySlot()) {
-          // 본인이 쏜 탄환은 이미 로컬에 존재하므로 중복 생성 방지
           for (const b of (msg.shots || [])) if (b.shotId) seenShots.add(b.shotId);
           return;
         }
@@ -1023,9 +1021,9 @@
             else { explode(b); projectiles.splice(i, 1); }
           } else if (out) projectiles.splice(i, 1);
         }
-        if (projectiles.length === 0 && phase === "flying" && (isHost || mode === "practice") && !settleTimer) {
-          settleTimer = setTimeout(() => { settleTimer = null; afterShotSettled(); }, 450);
-        }
+      }
+      if (projectiles.length === 0 && phase === "flying" && (isHost || mode === "practice") && !settleTimer) {
+        settleTimer = setTimeout(() => { settleTimer = null; afterShotSettled(); }, 450);
       }
       if (terrainDirty) { syncTerrainPixels(); terrainDirty = false; }
       for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].r += (explosions[i].maxR - explosions[i].r) * 0.22; explosions[i].alpha -= 0.04; if (explosions[i].alpha <= 0) explosions.splice(i, 1); }
