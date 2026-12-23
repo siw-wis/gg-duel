@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2인 온라인 포트리스 - 방어막관통 · 독도트딜 · 아이언돔</title>
+  <title>2인 온라인 포트리스 - 훈련장 스킬선택 · 1대1 동기화</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -19,6 +19,16 @@
     .bar {
       display: flex; gap: 6px; flex-wrap: wrap;
       align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .practice-bar {
+      display: none; gap: 6px; flex-wrap: wrap;
+      align-items: center; justify-content: center; flex-shrink: 0;
+      background: #121b2b; border: 1px solid #2b4266;
+      border-radius: 8px; padding: 5px 10px; width: 100%;
+    }
+    .practice-bar.show { display: flex; }
+    .practice-bar select, .practice-bar button {
+      padding: 4px 8px; font-size: 12px;
     }
     .wrap {
       position: relative; flex: 1; width: 100%; min-height: 0;
@@ -117,7 +127,7 @@
       border-radius: 10px; display: block;
       max-width: 100%; max-height: 100%; width: auto; height: auto;
     }
-    input, button {
+    input, select, button {
       padding: 6px 10px; border-radius: 6px;
       border: 1px solid #3c4559; background: #1e2433;
       color: #fff; cursor: pointer; font-size: 13px;
@@ -180,6 +190,14 @@
     <span id="netDebug" class="sub">TX:0 RX:0</span>
   </div>
 
+  <div id="practiceBar" class="practice-bar">
+    <span class="sub" style="color:#7ef9ff;font-weight:700;">훈련장 스킬 지급:</span>
+    <select id="skillSelect"></select>
+    <button id="addSkillBtn" type="button">스킬 추가</button>
+    <button id="resetDummyBtn" type="button">더미 HP/돔 복구</button>
+    <button id="clearSkillsBtn" type="button">스킬 초기화</button>
+  </div>
+
   <div class="wrap">
     <aside class="side-panel">
       <div class="side-title"><span>내 스킬 목록</span></div>
@@ -220,6 +238,11 @@
     const copyBtn = document.getElementById("copyBtn");
     const startMatchBtn = document.getElementById("startMatchBtn");
     const practiceBtn = document.getElementById("practiceBtn");
+    const practiceBar = document.getElementById("practiceBar");
+    const skillSelect = document.getElementById("skillSelect");
+    const addSkillBtn = document.getElementById("addSkillBtn");
+    const resetDummyBtn = document.getElementById("resetDummyBtn");
+    const clearSkillsBtn = document.getElementById("clearSkillsBtn");
     const subHomingBtn = document.getElementById("subHomingBtn");
     const subBounceBtn = document.getElementById("subBounceBtn");
     const roomInput = document.getElementById("roomInput");
@@ -260,27 +283,11 @@
       { id: "winding", name: "구불구불 계곡", fill: "#223447", stroke: "#4d789e", fn: (x) => GROUND_Y - 75 - Math.sin(x * 0.011) * 95 - Math.cos(x * 0.025) * 35 },
       { id: "cliffs", name: "양쪽 절벽", fill: "#2b2d42", stroke: "#6c729c", fn: (x) => GROUND_Y - 30 + (x < W * 0.26 ? -185 : 0) + (x > W * 0.74 ? -185 : 0) + Math.exp(-Math.pow((x - W / 2) / 180, 2)) * 65 },
       { id: "steps", name: "계단형 요새", fill: "#2d3548", stroke: "#67799e", fn: (x) => GROUND_Y + ([-40, -135, -220, -270, -210, -140, -70, -160][Math.floor(x / 195) % 8] || -80) },
-      { id: "dongle", name: "동글 구름밭", fill: "#33415c", stroke: "#93c5fd", fn: (x) => GROUND_Y - 35 - (Math.abs(Math.sin(x * 0.0085)) * 115 + Math.abs(Math.cos(x * 0.019)) * 42 + Math.exp(-Math.pow((x - W * 0.5) / 170, 2)) * 65) },
-      {
-        id: "city", name: "건물 스카이라인", fill: "#1f293d", stroke: "#38bdf8",
-        fn: (x) => {
-          const buildings = [
-            [0, 140, -120], [140, 270, -250], [270, 410, -160], [410, 560, -310],
-            [560, 710, -195], [710, 880, -355], [880, 1030, -210], [1030, 1190, -290],
-            [1190, 1360, -170], [1360, W, -230],
-          ];
-          for (const [a, b, h] of buildings) if (x >= a && x < b) return GROUND_Y + h;
-          return GROUND_Y - 120;
-        },
-      },
-      { id: "planet", name: "행성 곡률", fill: "#3b2848", stroke: "#c084fc", fn: (x) => GROUND_Y - 25 - (1 - Math.pow((x - W / 2) / (W / 2), 2)) * 195 + Math.exp(-Math.pow((x - W * 0.34) / 68, 2)) * 90 + Math.exp(-Math.pow((x - W * 0.67) / 82, 2)) * 105 },
-      { id: "crater", name: "대형 분화구", fill: "#2e2a38", stroke: "#a78bfa", fn: (x) => GROUND_Y - 60 + Math.exp(-Math.pow((x - W / 2) / 340, 2)) * 220 - Math.exp(-Math.pow((Math.abs(x - W / 2) - 340) / 85, 2)) * 135 },
-      { id: "twin_peaks", name: "쌍봉 산맥", fill: "#243b3a", stroke: "#5eead4", fn: (x) => GROUND_Y - 20 - Math.max(Math.exp(-Math.pow((x - W * 0.3) / 145, 2)) * 255, Math.exp(-Math.pow((x - W * 0.7) / 145, 2)) * 255) },
-      { id: "bridge", name: "협곡 다리", fill: "#3a3228", stroke: "#fbbf24", fn: (x) => GROUND_Y - 125 + Math.exp(-Math.pow((x - W / 2) / 155, 2)) * 165 - Math.exp(-Math.pow((x - W / 2) / 110, 2)) * 150 },
-      { id: "bunker", name: "지하 벙커", fill: "#263238", stroke: "#94a3b8", fn: (x) => GROUND_Y - 35 - Math.exp(-Math.pow((x - W / 2) / 290, 2)) * 240 + Math.exp(-Math.pow((x - W / 2) / 55, 2)) * 195 },
-      { id: "citadel", name: "성채 탑", fill: "#352c3d", stroke: "#f472b6", fn: (x) => GROUND_Y - 70 - Math.exp(-Math.pow((x - W / 2) / 95, 2)) * 310 + Math.cos(x * 0.04) * 18 },
-      { id: "pyramids", name: "삼각 피라미드", fill: "#3d3322", stroke: "#f59e0b", fn: (x) => GROUND_Y - 25 - Math.max(230 - Math.abs(x - W * 0.28) * 0.62, 270 - Math.abs(x - W * 0.55) * 0.65, 210 - Math.abs(x - W * 0.82) * 0.6, 0) },
-      { id: "waves", name: "해일 파도", fill: "#1b3648", stroke: "#38bdf8", fn: (x) => GROUND_Y - 95 - Math.sin(x * 0.014) * 90 - Math.sin(x * 0.031 + 1.2) * 35 },
+      { id: "city", name: "건물 스카이라인", fill: "#1f293d", stroke: "#38bdf8", fn: (x) => {
+        const buildings = [[0,140,-120],[140,270,-250],[270,410,-160],[410,560,-310],[560,710,-195],[710,880,-355],[880,1030,-210],[1030,1190,-290],[1190,1360,-170],[1360,W,-230]];
+        for (const [a, b, h] of buildings) if (x >= a && x < b) return GROUND_Y + h;
+        return GROUND_Y - 120;
+      }},
     ];
     let terrainIndex = 0;
     let currentTerrainPreset = TERRAIN_PRESETS[0];
@@ -360,6 +367,10 @@
       { id: "extra", name: "분열 탄환", weight: 1, desc: "발사 시 +1발 추가", apply: (s) => s.extraShots += 1 },
     ];
 
+    function initSkillSelect() {
+      skillSelect.innerHTML = SKILL_POOL.map((sk) => `<option value="${sk.id}">${sk.name} — ${sk.desc}</option>`).join("");
+    }
+
     function rollSkillChoices(count = 3) {
       const pool = [...SKILL_POOL], picks = [];
       while (picks.length < count && pool.length > 0) {
@@ -382,7 +393,6 @@
     let postPickAction = "cycleComplete", normalSubHoming = 0, normalSubBounce = 0;
     let moveMax = BASE_MOVE, moveLeft = BASE_MOVE, angleDeg = 45, power = 65;
     let lastPosSentAt = 0, turnBannerText = "", turnBannerUntil = 0;
-    const seenShots = new Set();
     const keys = {};
 
     const players = {
@@ -431,7 +441,7 @@
     }
 
     function updateNormalSubButtons() {
-      const canAct = myRole() === "player" || Boolean(hostConn?.open);
+      const canAct = mode === "practice" || myRole() === "player" || Boolean(hostConn?.open);
       subHomingBtn.disabled = !canAct; subBounceBtn.disabled = !canAct;
       subHomingBtn.classList.toggle("on", normalSubHoming > 0);
       subBounceBtn.classList.toggle("on", normalSubBounce > 0);
@@ -442,11 +452,46 @@
     subHomingBtn.onclick = () => { normalSubHoming = normalSubHoming >= 3 ? 0 : normalSubHoming + 1; updateNormalSubButtons(); };
     subBounceBtn.onclick = () => { normalSubBounce = normalSubBounce >= 2 ? 0 : normalSubBounce + 1; updateNormalSubButtons(); };
 
+    function applySkillToMe(sk) {
+      sk.apply(myStats);
+      pickedCounts[sk.id] = (pickedCounts[sk.id] || 0) + 1;
+      renderSkills();
+      const slot = mySlot() || "p1", p = players[slot];
+      p.maxHp = myStats.maxHp;
+      if (sk.id === "heal") p.hp = Math.min(p.maxHp, p.hp + 130);
+      else if (sk.id === "hp") p.hp = Math.min(p.maxHp, p.hp + 100);
+      p.shield = myStats.shield; p.domeHp = myStats.domeHp; p.armorPct = myStats.armorPct;
+      p.reflectPct = myStats.reflectPct; p.evadeChance = myStats.evadeChance; p.ironDomeCharges = myStats.ironDomeCharges;
+      resetTurnMove();
+      pushFloatingText(p.x, p.y - 34, `${sk.name} 적용!`, "#ffd166");
+      if (mode === "pvp") sendDefenseSync(slot);
+    }
+
+    addSkillBtn.onclick = () => {
+      const sk = SKILL_POOL.find((item) => item.id === skillSelect.value);
+      if (!sk) return;
+      applySkillToMe(sk);
+      statusEl.textContent = `훈련장 스킬 추가: ${sk.name}`;
+    };
+
+    resetDummyBtn.onclick = () => {
+      players.p2 = { ...players.p2, hp: BASE_HP, maxHp: BASE_HP, shield: 0, domeHp: 0, armorPct: 0, reflectPct: 0, evadeChance: 0, ironDomeCharges: 3, poisonTurns: 0, poisonDmg: 0 };
+      players.p1.hp = players.p1.maxHp;
+      pushFloatingText(players.p2.x, players.p2.y - 32, "더미 복구 (돔3)", "#7ef9ff");
+    };
+
+    clearSkillsBtn.onclick = () => {
+      resetRoundAbilities();
+      resetTurnMove();
+      statusEl.textContent = "훈련장 스킬 초기화 완료";
+    };
+
     function updateRoleUI() {
       const role = myRole(), slot = mySlot();
       roleTagEl.textContent = mode === "practice" ? "훈련장" : (isHost ? "방장(P1)" : (slot === "p2" ? "플레이어(P2)" : "관전"));
       roleTagEl.className = `role-badge ${role === "player" ? "player" : "spec"}`;
       startMatchBtn.disabled = !isHost || mode === "practice";
+      practiceBar.classList.toggle("show", mode === "practice");
       if (roster.length === 0) { rosterListEl.className = "side-empty"; rosterListEl.textContent = "방에 연결되면 참가자가 표시됩니다."; return; }
       rosterListEl.className = "";
       rosterListEl.innerHTML = roster.map((entry) => {
@@ -526,14 +571,12 @@
     function addShots(shots, slot, isAuthor, aimDeg = 45) {
       spawnMuzzleMotion(slot, shots, aimDeg);
       for (const b of (shots || [])) {
-        if (b.shotId && seenShots.has(b.shotId)) continue;
-        if (b.shotId) seenShots.add(b.shotId);
         projectiles.push({ ...b, ownerSlot: slot, isRemoteVisual: !isAuthor, age: 0 });
       }
     }
 
     function startRound(isNewMatch = false, presetIdx = null) {
-      clearPickTimer(); clearSettleTimer(); seenShots.clear();
+      clearPickTimer(); clearSettleTimer();
       if (isNewMatch) { round = 1; cycleSeq = 0; scores = { p1: 0, p2: 0 }; terrainIndex = 0; resetRoundAbilities(); }
       else { resetRoundAbilities(); }
       const nextPreset = (typeof presetIdx === "number") ? presetIdx : (isNewMatch ? 0 : (terrainIndex + 1) % TERRAIN_PRESETS.length);
@@ -541,30 +584,36 @@
       placePlayersOnTerrain();
       angleDeg = 45; projectiles.length = 0; explosions.length = 0; muzzleFlashes.length = 0; shotTrails.length = 0; floatingTexts.length = 0;
       shotsInCycle = 0;
-      const starterSlot = rollStarterSlot();
+      const starterSlot = mode === "practice" ? "p1" : rollStarterSlot();
       activeSlot = starterSlot;
       resetTurnMove(); myPicked = false; oppPickedReady = false; overlay.classList.remove("show"); phase = "play";
 
-      const turnLabel = starterSlot === "p1" ? "P1 선공 턴!" : "P2 선공 턴!";
-      showTurnBanner(`ROUND ${round} · ${turnLabel}`, 2600);
-      if (mode === "practice") { rollWind(); statusEl.textContent = `R${round} 시작 · ${turnLabel} (${currentTerrainPreset.name})`; }
-      else if (isHost) {
+      if (mode === "practice") {
+        rollWind();
+        players.p2.ironDomeCharges = 3;
+        showTurnBanner("훈련장 · 무한 내 턴 (위에서 스킬 선택 가능)", 2400);
+        statusEl.textContent = `훈련장 · ${currentTerrainPreset.name} (더미 턴 없음)`;
+      } else if (isHost) {
         const w = rollWind();
+        const turnLabel = starterSlot === "p1" ? "P1 선공 턴!" : "P2 선공 턴!";
+        showTurnBanner(`ROUND ${round} · ${turnLabel}`, 2600);
         broadcastToAll({ type: "roundStart", round, cycleSeq, scores, wind: w, terrainIdx: nextPreset, p1MaxHp: players.p1.maxHp, p1Hp: players.p1.hp, starterSlot, activeOpponentPeerId });
         statusEl.textContent = `R${round} 시작 · ${turnLabel} [${currentTerrainPreset.name}]`;
-      } else { statusEl.textContent = `R${round} 시작 · ${turnLabel}`; }
+      }
       updateRoleUI(); updateNormalSubButtons();
     }
 
     function openTurnSkillPick(action = "cycleComplete", winnerSlot = null) {
+      if (mode === "practice") {
+        phase = "play";
+        activeSlot = "p1";
+        resetTurnMove();
+        return;
+      }
       clearPickTimer(); clearSettleTimer();
       postPickAction = action; phase = "pick"; myPicked = false; oppPickedReady = false;
       pickDeadline = performance.now() + PICK_DURATION_MS; overlay.classList.add("show");
-      resultText.textContent = action === "nextRound" ? (winnerSlot === mySlot() ? `Round ${round} 승리! (다음 R 능력 초기화)` : `Round ${round} 종료 (다음 R 능력 초기화)`) : "1턴 종료 · 스킬 선택";
-
-      if (myRole() !== "player" && mode !== "practice") {
-        subText.textContent = "관전 중입니다. 플레이어들의 선택을 기다리는 중..."; cardsBox.innerHTML = ""; pickTimerEl.textContent = "7.0초"; return;
-      }
+      resultText.textContent = action === "nextRound" ? (winnerSlot === mySlot() ? `Round ${round} 승리!` : `Round ${round} 종료`) : "1턴 종료 · 스킬 선택";
       subText.textContent = "7초 안에 1/2/3 선택 · 5% 희귀(방어막관통/맹독/아이언돔)"; cardsBox.innerHTML = "";
       currentChoices = rollSkillChoices(3);
       currentChoices.forEach((sk, i) => {
@@ -603,7 +652,7 @@
     function applyCycleAdvance(nextWind, starterSlot = null) {
       clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show");
       projectiles.length = 0; explosions.length = 0; shotsInCycle = 0;
-      activeSlot = starterSlot || rollStarterSlot();
+      activeSlot = mode === "practice" ? "p1" : (starterSlot || rollStarterSlot());
       myPicked = false; oppPickedReady = false;
       wind = nextWind; resetTurnMove(); phase = "play";
       applyPoisonTick();
@@ -615,7 +664,7 @@
     function finishPickPhase() {
       clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show");
       if (postPickAction === "nextRound") { round++; startRound(false); }
-      else if (mode === "practice") applyCycleAdvance(rollWind(), rollStarterSlot());
+      else if (mode === "practice") applyCycleAdvance(rollWind(), "p1");
       else if (isHost) {
         cycleSeq++;
         const nextWind = rollWind(), starterSlot = rollStarterSlot();
@@ -635,20 +684,9 @@
       if (phase !== "pick" || myPicked) return;
       const sk = currentChoices[idx]; if (!sk) return;
       clearPickTimer();
-      sk.apply(myStats);
-      pickedCounts[sk.id] = (pickedCounts[sk.id] || 0) + 1;
-      renderSkills();
-
-      const slot = mySlot() || "p1", p = players[slot];
-      p.maxHp = myStats.maxHp;
-      if (sk.id === "heal") p.hp = Math.min(p.maxHp, p.hp + 130);
-      else if (sk.id === "hp") p.hp = Math.min(p.maxHp, p.hp + 100);
-      p.shield = myStats.shield; p.domeHp = myStats.domeHp; p.armorPct = myStats.armorPct; p.reflectPct = myStats.reflectPct; p.evadeChance = myStats.evadeChance; p.ironDomeCharges = myStats.ironDomeCharges;
-
-      if (mode === "pvp") sendDefenseSync(slot);
+      applySkillToMe(sk);
       myPicked = true; cardsBox.innerHTML = ""; pickTimerEl.textContent = "선택 완료";
 
-      if (mode === "practice") { finishPickPhase(); return; }
       if (isHost) {
         subText.textContent = "상대 선택 대기 중...";
         if (!activeOpponentPeerId || oppPickedReady) finishPickPhase();
@@ -663,24 +701,29 @@
     }
 
     function afterShotSettled() {
-      if (!isHost && mode !== "practice") return;
       if (phase !== "flying") return;
+      if (mode === "practice") {
+        activeSlot = "p1";
+        shotsInCycle = 0;
+        resetTurnMove();
+        phase = "play";
+        statusEl.textContent = `훈련장 · 계속 발사 가능 (Space)`;
+        return;
+      }
+      if (!isHost) return;
       shotsInCycle++;
       if (shotsInCycle >= 2) {
-        if (mode === "practice") openTurnSkillPick("cycleComplete");
-        else { broadcastToAll({ type: "openTurnPick", action: "cycleComplete", cycleSeq }); openTurnSkillPick("cycleComplete"); }
+        broadcastToAll({ type: "openTurnPick", action: "cycleComplete", cycleSeq });
+        openTurnSkillPick("cycleComplete");
         return;
       }
       activeSlot = activeSlot === "p1" ? "p2" : "p1"; resetTurnMove(); phase = "play";
       applyPoisonTick();
       const turnLabel = activeSlot === "p1" ? "P1 턴!" : "P2 턴!";
       showTurnBanner(turnLabel, 1600);
-      if (mode === "practice") statusEl.textContent = `R${round} (${currentTerrainPreset.name}): 2번째 샷 · ${turnLabel}`;
-      else {
-        const w = rollWind();
-        broadcastToAll({ type: "turn", activeSlot, shotsInCycle, wind: w, cycleSeq });
-        statusEl.textContent = isMyTurn() ? `내 턴(${mySlot().toUpperCase()})!` : `상대 턴(${activeSlot.toUpperCase()})!`;
-      }
+      const w = rollWind();
+      broadcastToAll({ type: "turn", activeSlot, shotsInCycle, wind: w, cycleSeq });
+      statusEl.textContent = isMyTurn() ? `내 턴(${mySlot().toUpperCase()})!` : `상대 턴(${activeSlot.toUpperCase()})!`;
     }
 
     function sendAction(data) {
@@ -780,7 +823,7 @@
       bumpNet("rx");
       if (msg.type === "roster") { roster = msg.roster || []; activeOpponentPeerId = msg.activeOpponentPeerId || null; updateRoleUI(); updateNormalSubButtons(); }
       else if (msg.type === "roundStart") {
-        clearPickTimer(); clearSettleTimer(); seenShots.clear(); mode = "pvp"; round = msg.round;
+        clearPickTimer(); clearSettleTimer(); mode = "pvp"; round = msg.round;
         resetRoundAbilities();
         if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq;
         scores = msg.scores; wind = msg.wind;
@@ -793,6 +836,7 @@
         const turnLabel = activeSlot === "p1" ? "P1 선공 턴!" : "P2 선공 턴!";
         showTurnBanner(`ROUND ${round} · ${turnLabel}`, 2600);
         if (mySlot() === "p2" && hostConn?.open) sendDefenseSync("p2");
+        updateRoleUI(); updateNormalSubButtons();
         statusEl.textContent = `R${round} 시작 · ${turnLabel} [${currentTerrainPreset.name}]`;
       } else if (msg.type === "turn") {
         clearP2Fallback(); clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show");
@@ -804,7 +848,6 @@
       } else if (msg.type === "worldNotice") {
         const p = players[msg.slot];
         if (p) pushFloatingText(p.x, p.y - 26, msg.text || "회피!", msg.color || "#7ef9ff");
-        statusEl.textContent = `${(msg.slot || "").toUpperCase()} ${msg.text || "회피!"}`;
       } else if (msg.type === "openTurnPick") { if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq; openTurnSkillPick(msg.action || "cycleComplete"); }
       else if (msg.type === "cycleAdvance") { clearP2Fallback(); if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq; applyCycleAdvance(msg.wind, msg.starterSlot || null); }
       else if (msg.type === "worldPos") applyRemotePos(msg.slot, msg.x, msg.y, msg.aimDeg);
@@ -818,10 +861,7 @@
         clearSettleTimer(); clearPickTimer(); overlay.classList.remove("show"); phase = "flying";
         const slot = msg.slot || "p1";
         if (typeof msg.aimDeg === "number") players[slot].aimDeg = msg.aimDeg;
-        if (slot === mySlot()) {
-          for (const b of (msg.shots || [])) if (b.shotId) seenShots.add(b.shotId);
-          return;
-        }
+        if (slot === mySlot()) return;
         addShots(msg.shots, slot, false, players[slot].aimDeg);
       } else if (msg.type === "roundEndPick") { if (typeof msg.cycleSeq === "number") cycleSeq = msg.cycleSeq; scores = msg.scores; openTurnSkillPick("nextRound", msg.winnerSlot); }
     }
@@ -852,14 +892,18 @@
     copyBtn.onclick = async () => { if (!roomInput.value) return; await navigator.clipboard.writeText(roomInput.value); statusEl.textContent = "코드 복사 완료!"; };
     startMatchBtn.onclick = () => { if (!isHost) return; mode = "pvp"; practiceBtn.classList.remove("active"); practiceBtn.textContent = "훈련장"; startRound(true); };
     practiceBtn.onclick = () => {
-      if (mode === "practice") { mode = "pvp"; practiceBtn.classList.remove("active"); practiceBtn.textContent = "훈련장"; phase = "wait"; clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show"); statusEl.textContent = "대기 중"; }
-      else { mode = "practice"; practiceBtn.classList.add("active"); practiceBtn.textContent = "대전 복귀"; startRound(true); }
+      if (mode === "practice") {
+        mode = "pvp"; practiceBtn.classList.remove("active"); practiceBtn.textContent = "훈련장";
+        phase = "wait"; clearPickTimer(); clearSettleTimer(); overlay.classList.remove("show");
+        updateRoleUI(); updateNormalSubButtons(); statusEl.textContent = "대기 중";
+      } else {
+        mode = "practice"; practiceBtn.classList.add("active"); practiceBtn.textContent = "대전 복귀";
+        startRound(true);
+      }
     };
 
     function fireWeapon() {
-      if (phase !== "play") return;
-      if (projectiles.length > 0) return;
-      if (!isMyTurn()) return;
+      if (phase !== "play" || projectiles.length > 0 || !isMyTurn()) return;
       clearSettleTimer();
       const slot = mySlot() || "p1", shooter = players[slot], rad = (angleDeg * Math.PI) / 180, speed = (power / 100) * 22;
       shooter.aimDeg = angleDeg;
@@ -867,7 +911,6 @@
       for (let i = 0; i < count; i++) {
         const a = rad + (i - (count - 1) / 2) * 0.08;
         const shotId = `${slot}-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
-        seenShots.add(shotId);
         shots.push({
           shotId, x: shooter.x + Math.cos(a) * 20, y: shooter.y - Math.sin(a) * 20, vx: Math.cos(a) * speed, vy: -Math.sin(a) * speed,
           r: 7, dmg, blast, windFactor: myStats.windResist, homingStacks: myStats.homingStacks, subHomingBonus: normalSubHoming,
@@ -877,16 +920,18 @@
       }
       addShots(shots, slot, true, angleDeg);
       phase = "flying";
-      if (isHost) broadcastToAll({ type: "worldFire", slot, shots, aimDeg: angleDeg, isSubBatch: false }, null);
-      else if (hostConn?.open) { hostConn.send({ type: "fire", peerId: myPeerId, shots, aimDeg: angleDeg, isSubBatch: false }); bumpNet("tx"); }
+      if (mode === "pvp") {
+        if (isHost) broadcastToAll({ type: "worldFire", slot, shots, aimDeg: angleDeg, isSubBatch: false }, null);
+        else if (hostConn?.open) { hostConn.send({ type: "fire", peerId: myPeerId, shots, aimDeg: angleDeg, isSubBatch: false }); bumpNet("tx"); }
+      }
     }
 
     window.addEventListener("keydown", (e) => {
-      if (document.activeElement === roomInput) return;
+      if (document.activeElement === roomInput || document.activeElement === skillSelect) return;
       if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
       keys[e.code] = true;
       if (phase === "pick") {
-        if (myRole() === "player" || mode === "practice") {
+        if (myRole() === "player") {
           if (e.code === "Digit1") pickSkill(0); if (e.code === "Digit2") pickSkill(1); if (e.code === "Digit3") pickSkill(2);
         }
         return;
@@ -901,7 +946,6 @@
       for (let k = 0; k < count; k++) {
         const a = -Math.PI * (0.2 + (0.6 * k) / Math.max(1, count - 1)), spd = 4.4 + Math.random() * 2.9;
         const shotId = `${b.ownerSlot}-sub-${cycleSeq}-${++shotCounter}-${Math.random().toString(36).slice(2, 6)}`;
-        seenShots.add(shotId);
         const sub = {
           shotId, x: b.x, y: b.y - 6, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, r: 4.2,
           dmg: Math.max(6, Math.round(b.dmg * 0.35)), blast: Math.max(18, Math.round(b.blast * 0.4)), windFactor: b.windFactor,
@@ -912,8 +956,10 @@
       }
       if (subShots.length) {
         addShots(subShots, b.ownerSlot, true, players[b.ownerSlot]?.aimDeg ?? angleDeg);
-        if (isHost) broadcastToAll({ type: "worldFire", slot: b.ownerSlot, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }, null);
-        else if (hostConn?.open) { hostConn.send({ type: "fire", peerId: myPeerId, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }); bumpNet("tx"); }
+        if (mode === "pvp") {
+          if (isHost) broadcastToAll({ type: "worldFire", slot: b.ownerSlot, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }, null);
+          else if (hostConn?.open) { hostConn.send({ type: "fire", peerId: myPeerId, shots: subShots, aimDeg: players[b.ownerSlot]?.aimDeg ?? angleDeg, isSubBatch: true }); bumpNet("tx"); }
+        }
       }
     }
 
@@ -931,7 +977,7 @@
       spawnCluster(b);
       const author = b.ownerSlot || mySlot() || "p1";
       if (myRole() === "player" || mode === "practice") {
-        sendAction({ type: "carve", x: b.x, y: b.y, radius: b.blast });
+        if (mode === "pvp") sendAction({ type: "carve", x: b.x, y: b.y, radius: b.blast });
         for (const targetSlot of ["p1", "p2"]) {
           const target = players[targetSlot], dist = Math.hypot(target.x - b.x, target.y - b.y);
           if (dist < b.blast + target.r + 12) {
@@ -941,10 +987,7 @@
             else {
               const res = applyDamageWithDefenses(targetSlot, rawDmg, author, Boolean(b.shieldPierce), pStacks);
               if (res.evaded) statusEl.textContent = `${targetSlot.toUpperCase()} 회피!`;
-              if (players.p1.hp <= 0 || players.p2.hp <= 0) {
-                const winnerSlot = players.p1.hp > 0 ? "p1" : "p2";
-                scores[winnerSlot]++; openTurnSkillPick("nextRound", winnerSlot);
-              }
+              if (players.p2.hp <= 0) players.p2.hp = BASE_HP;
             }
           }
         }
@@ -952,6 +995,7 @@
     }
 
     function maybeSendPos(slot, p) {
+      if (mode !== "pvp") return;
       const now = performance.now();
       if (now - lastPosSentAt < 35) return;
       lastPosSentAt = now;
@@ -1023,7 +1067,7 @@
         }
       }
       if (projectiles.length === 0 && phase === "flying" && (isHost || mode === "practice") && !settleTimer) {
-        settleTimer = setTimeout(() => { settleTimer = null; afterShotSettled(); }, 450);
+        settleTimer = setTimeout(() => { settleTimer = null; afterShotSettled(); }, 400);
       }
       if (terrainDirty) { syncTerrainPixels(); terrainDirty = false; }
       for (let i = explosions.length - 1; i >= 0; i--) { explosions[i].r += (explosions[i].maxR - explosions[i].r) * 0.22; explosions[i].alpha -= 0.04; if (explosions[i].alpha <= 0) explosions.splice(i, 1); }
@@ -1089,7 +1133,7 @@
       drawMeter(W - 354, 16, 330, 18, players.p2.hp, players.p2.maxHp, "#f28482", `${mode === "practice" ? "더미" : "P2"} HP ${Math.ceil(players.p2.hp)}/${players.p2.maxHp} · 실드${Math.round(players.p2.shield)} · 돔${players.p2.ironDomeCharges} · 독${players.p2.poisonTurns}`);
 
       ctx.fillStyle = "#ffd166"; ctx.font = "bold 17px system-ui"; ctx.textAlign = "center";
-      ctx.fillText(`R${round} (${scores.p1}:${scores.p2}) · ${currentTerrainPreset.name} · 턴:${activeSlot.toUpperCase()} (${shotsInCycle + 1}/2) | ${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
+      ctx.fillText(`R${round} (${scores.p1}:${scores.p2}) · ${currentTerrainPreset.name} · 턴:${activeSlot.toUpperCase()} (${mode === "practice" ? "무한" : `${shotsInCycle + 1}/2`}) | ${wind >= 0 ? "→" : "←"} 바람 ${Math.abs(wind * 100).toFixed(1)} | 각도 ${Math.round(angleDeg)}°`, W / 2, 30);
 
       if (performance.now() < turnBannerUntil && turnBannerText) {
         ctx.save(); ctx.fillStyle = "rgba(15, 23, 42, 0.88)"; ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2;
@@ -1108,7 +1152,7 @@
       ctx.textAlign = "left";
     }
 
-    applyTerrainPreset(0, false); placePlayersOnTerrain(); renderSkills(); updateRoleUI(); updateNormalSubButtons();
+    initSkillSelect(); applyTerrainPreset(0, false); placePlayersOnTerrain(); renderSkills(); updateRoleUI(); updateNormalSubButtons();
     (function loop() { update(); draw(); requestAnimationFrame(loop); })();
   </script>
 </body>
